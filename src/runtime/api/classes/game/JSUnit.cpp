@@ -1,4 +1,5 @@
 #include "JSUnit.h"
+#include "DetailedStats.h"
 
 #include <spdlog/spdlog.h>
 
@@ -1408,13 +1409,19 @@ void JSUnit::ConfigureTemplate(v8::Isolate* isolate, v8::Local<v8::FunctionTempl
     /// id.
     /// @signature getStat(statId: Stat|number, subIndex?: number)
     /// @param statId {Stat|number} - Stat id; -1 = flat array of [statId, subIndex, value] triples, -2 = sparse array
-    /// indexed by statId with detailed charge/skill info, otherwise a specific stat id. Special case: statId 92 (item
+    /// indexed by statId (see below), otherwise a specific stat id. Special case: statId 92 (item
     /// level requirement) returns the computed required level (after item/quality modifiers) rather than the raw stat.
     /// The experience stats are returned as an unsigned double to avoid int32 overflow.
     /// @param subIndex {number} - Optional stat sub-index (default 0); used for per-skill/per-element stats in the
     /// normal path.
     /// @returns {number|Array<any>|boolean} - The stat value (unsigned double for experience stats), an array for the
-    /// -1 / -2 modes, false on bad args / invalid unit.
+    /// -1 / -2 modes, false on bad args / invalid unit. In the -2 form each element is an array indexed by subindex
+    /// holding the value (life, mana and stamina in whole points); where its sources hold the same stat and subindex,
+    /// the last one wins. A stat that carries a skill (a charged or chance-to-cast skill, skill ids 8 and up) holds a
+    /// {skill, level} object instead, with charges and maxcharges for a charged skill. Each skill and level comes back
+    /// once per stat: a stat with one of them holds a bare object, and a stat with several an array of such objects,
+    /// so check an element with Array.isArray. When the stat also holds an ordinary entry, the element is a subindex
+    /// array, with the skill objects in the indexes after its highest ordinary subindex.
     Method(
         isolate, proto, "getStat", +[](const v8::FunctionCallbackInfo<v8::Value>& args) {
             auto* isolate = args.GetIsolate();
@@ -1445,7 +1452,7 @@ void JSUnit::ConfigureTemplate(v8::Isolate* isolate, v8::Local<v8::FunctionTempl
                 if (statId == -1) {
                     stats = data->GetAllStats();
                 } else if (statId == -2) {
-                    stats = data->GetDetailedStats();
+                    stats = detailed_stats::Merge(data->GetDetailedStats());
                 } else if (const auto stat = static_cast<game::Stat>(statId); stat == game::Stat::ItemLevelReq) {
                     // Reference lines 916-940: special cases for the normal (statId >= 0) path
                     // ItemLevelReq: reference calls D2COMMON_GetItemLevelRequirement
@@ -1489,13 +1496,13 @@ void JSUnit::ConfigureTemplate(v8::Isolate* isolate, v8::Local<v8::FunctionTempl
                 //     (skill = subIndex >> 6, level = subIndex & 0x3F, charges/maxcharges from value)
                 //   - For normal stats: creates sub-arrays indexed by subIndex containing the value
                 //   - Stats 6-11 (hp/mana/stamina) are right-shifted by 8
-                // Delegates to game::Unit::GetDetailedStats() for the raw data.
+                // The entries come merged and ordered by detailed_stats::Merge.
                 auto context = isolate->GetCurrentContext();
                 auto arr = v8::Array::New(isolate, 0);
                 for (const auto& entry : stats) {
                     v8::HandleScope innerScope(isolate);
                     const uint32_t statIndex = std::to_underlying(entry.statId);
-                    if (entry.subIndex > 0x200) {
+                    if (detailed_stats::IsSkillEntry(entry)) {
                         // Charge/skill stat: build object with {skill, level, charges, maxcharges}
                         int32_t skill = entry.subIndex >> 6;
                         int32_t level = entry.subIndex & 0x3F;
