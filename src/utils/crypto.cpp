@@ -4,7 +4,7 @@
 #include <bcrypt.h>
 #include <format>
 #include <fstream>
-#include <functional>
+#include <iterator>
 #include <span>
 #include <vector>
 
@@ -22,10 +22,8 @@ std::string BytesToHex(const std::vector<uint8_t> &bytes) {
     return result;
 }
 
-// Hash the data `feed` hands to its sink, in as many pieces as it likes, using BCrypt. `feed` returns false when it
-// could not read all of its data.
-std::string ComputeHash(const wchar_t *algorithmId,
-                        const std::function<bool(const std::function<bool(std::span<const uint8_t>)> &)> &feed) {
+// Compute hash of raw data using BCrypt
+std::string ComputeHash(const wchar_t *algorithmId, std::span<const uint8_t> data) {
     BCRYPT_ALG_HANDLE hAlgorithm = nullptr;
     BCRYPT_HASH_HANDLE hHash = nullptr;
 
@@ -46,25 +44,33 @@ std::string ComputeHash(const wchar_t *algorithmId,
         return {};
     }
 
-    const bool isFed = feed([hHash](std::span<const uint8_t> data) {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) - BCrypt API takes non-const PUCHAR but doesn't modify
-        return BCryptHashData(hHash, const_cast<PUCHAR>(data.data()), data.size(), 0) == 0;
-    });
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) - BCrypt API takes non-const PUCHAR but doesn't modify data
+    if (BCryptHashData(hHash, const_cast<PUCHAR>(data.data()), data.size(), 0) != 0) {
+        BCryptDestroyHash(hHash);
+        BCryptCloseAlgorithmProvider(hAlgorithm, 0);
+        return {};
+    }
 
     std::vector<uint8_t> hashBytes(hashLength);
-    const bool isFinished = isFed && BCryptFinishHash(hHash, hashBytes.data(), hashLength, 0) == 0;
+    if (BCryptFinishHash(hHash, hashBytes.data(), hashLength, 0) != 0) {
+        BCryptDestroyHash(hHash);
+        BCryptCloseAlgorithmProvider(hAlgorithm, 0);
+        return {};
+    }
 
     BCryptDestroyHash(hHash);
     BCryptCloseAlgorithmProvider(hAlgorithm, 0);
 
-    return isFinished ? BytesToHex(hashBytes) : std::string{};
+    return BytesToHex(hashBytes);
+}
+
+std::span<const uint8_t> BytesOf(const std::string &data) {
+    return {reinterpret_cast<const uint8_t *>(data.data()), data.size()};
 }
 }  // namespace
 
 std::string HashString(const wchar_t *algorithmId, const std::string &data) {
-    return ComputeHash(algorithmId, [&data](const auto &sink) {
-        return sink(std::span(reinterpret_cast<const uint8_t *>(data.data()), data.size()));
-    });
+    return ComputeHash(algorithmId, BytesOf(data));
 }
 
 std::string HashFile(const wchar_t *algorithmId, const std::filesystem::path &filePath) {
@@ -72,17 +78,10 @@ std::string HashFile(const wchar_t *algorithmId, const std::filesystem::path &fi
     if (!file.is_open()) {
         return {};
     }
-    return ComputeHash(algorithmId, [&file](const auto &sink) {
-        constexpr size_t CHUNK_SIZE = 64 * 1024;
-        std::vector<char> chunk(CHUNK_SIZE);
-        while (file) {
-            file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-            const auto count = static_cast<size_t>(file.gcount());
-            if (count > 0 && !sink(std::span(reinterpret_cast<const uint8_t *>(chunk.data()), count))) {
-                return false;
-            }
-        }
-        return file.eof() && !file.bad();
-    });
+    const std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (file.bad()) {
+        return {};
+    }
+    return ComputeHash(algorithmId, BytesOf(contents));
 }
 }  // namespace d2bs::utils
