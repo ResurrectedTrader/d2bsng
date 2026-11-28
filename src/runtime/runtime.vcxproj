@@ -218,7 +218,6 @@
     <ClInclude Include="api\classes\game\JSRoom.h" />
     <ClInclude Include="api\classes\game\JSStashTab.h" />
     <ClInclude Include="api\classes\game\JSTxtTables.h" />
-    <ClInclude Include="api\classes\game\DetailedStats.h" />
     <ClInclude Include="api\classes\game\JSUnit.h" />
     <ClInclude Include="api\classes\game\JSControl.h" />
     <!-- I/O Classes -->

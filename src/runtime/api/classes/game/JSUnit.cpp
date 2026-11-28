@@ -1,5 +1,4 @@
 #include "JSUnit.h"
-#include "DetailedStats.h"
 
 #include <spdlog/spdlog.h>
 
@@ -46,6 +45,13 @@ std::optional<uint32_t> MercHpPercent(const game::Unit& owner) {
     // percent (exactly whenever max HP is at least 100).
     const uint32_t maxHp = merc->HpMax();
     return maxHp > 0 ? ((100 * merc->Hp()) + maxHp - 1) / maxHp : 0U;
+}
+
+// A stat entry whose subindex holds a skill id and level (skill << 6 | level), which getStat(-2) shows as a
+// {skill, level} object: skill ids 8 and up (skill 8 from level 1).
+bool IsSkillEntry(const game::StatEntry& entry) {
+    constexpr uint16_t SKILL_SUBINDEX_FLOOR = 0x200;
+    return entry.subIndex > SKILL_SUBINDEX_FLOOR;
 }
 
 }  // namespace
@@ -1452,7 +1458,7 @@ void JSUnit::ConfigureTemplate(v8::Isolate* isolate, v8::Local<v8::FunctionTempl
                 if (statId == -1) {
                     stats = data->GetAllStats();
                 } else if (statId == -2) {
-                    stats = detailed_stats::Merge(data->GetDetailedStats());
+                    stats = data->GetDetailedStats();
                 } else if (const auto stat = static_cast<game::Stat>(statId); stat == game::Stat::ItemLevelReq) {
                     // Reference lines 916-940: special cases for the normal (statId >= 0) path
                     // ItemLevelReq: reference calls D2COMMON_GetItemLevelRequirement
@@ -1496,13 +1502,13 @@ void JSUnit::ConfigureTemplate(v8::Isolate* isolate, v8::Local<v8::FunctionTempl
                 //     (skill = subIndex >> 6, level = subIndex & 0x3F, charges/maxcharges from value)
                 //   - For normal stats: creates sub-arrays indexed by subIndex containing the value
                 //   - Stats 6-11 (hp/mana/stamina) are right-shifted by 8
-                // The entries come merged and ordered by detailed_stats::Merge.
+                // GetDetailedStats lists each (stat, subindex) once, plain entries before skill entries.
                 auto context = isolate->GetCurrentContext();
                 auto arr = v8::Array::New(isolate, 0);
                 for (const auto& entry : stats) {
                     v8::HandleScope innerScope(isolate);
                     const uint32_t statIndex = std::to_underlying(entry.statId);
-                    if (detailed_stats::IsSkillEntry(entry)) {
+                    if (IsSkillEntry(entry)) {
                         // Charge/skill stat: build object with {skill, level, charges, maxcharges}
                         int32_t skill = entry.subIndex >> 6;
                         int32_t level = entry.subIndex & 0x3F;
