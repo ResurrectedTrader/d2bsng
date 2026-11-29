@@ -1,17 +1,27 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <vector>
 
-#include "api/classes/game/DetailedStats.h"
+#include "backends/lod114d/game/DetailedStats.h"
 
 using d2bs::game::Stat;
 using d2bs::game::StatEntry;
-using d2bs::runtime::api::classes::detailed_stats::Merge;
 
 namespace {
 
 constexpr auto SKILL_STAT = Stat::ItemChargedSkill;
 constexpr auto PLAIN_STAT = Stat::Strength;
+
+// GetDetailedStats over its sources, in order: each entry merged, then plain entries before skill entries.
+std::vector<StatEntry> Merge(const std::vector<StatEntry>& sources) {
+    std::vector<StatEntry> out;
+    for (const StatEntry& entry : sources) {
+        d2bs::game::detailed_stats::Merge(entry, out);
+    }
+    std::ranges::stable_partition(out, [](const StatEntry& e) { return !d2bs::game::detailed_stats::IsSkillEntry(e); });
+    return out;
+}
 
 // skill << 6 | level, as the game packs a skill entry's subindex.
 constexpr uint16_t SkillSub(uint16_t skill, uint16_t level) {
@@ -20,7 +30,7 @@ constexpr uint16_t SkillSub(uint16_t skill, uint16_t level) {
 
 }  // namespace
 
-TEST_CASE("detailed_stats::Merge lists an entry two sources share once, with the last source's value") {
+TEST_CASE("detailed_stats lists an entry two sources share once, with the last source's value") {
     const std::vector<StatEntry> sources = {
         {.statId = SKILL_STAT, .subIndex = SkillSub(54, 3), .value = 0x0505},
         {.statId = PLAIN_STAT, .subIndex = 0, .value = 10},
@@ -36,7 +46,7 @@ TEST_CASE("detailed_stats::Merge lists an entry two sources share once, with the
     CHECK(merged[1].value == 0x0504);
 }
 
-TEST_CASE("detailed_stats::Merge puts plain entries before skill entries, each in source order") {
+TEST_CASE("detailed_stats puts plain entries before skill entries, each in source order") {
     const std::vector<StatEntry> sources = {
         {.statId = SKILL_STAT, .subIndex = SkillSub(54, 3), .value = 1},
         {.statId = SKILL_STAT, .subIndex = 5, .value = 2},
@@ -53,7 +63,7 @@ TEST_CASE("detailed_stats::Merge puts plain entries before skill entries, each i
     CHECK(merged[4].value == 3);
 }
 
-TEST_CASE("detailed_stats::Merge keeps different subindexes of one stat apart") {
+TEST_CASE("detailed_stats keeps different subindexes of one stat apart") {
     const std::vector<StatEntry> sources = {
         {.statId = SKILL_STAT, .subIndex = SkillSub(54, 3), .value = 1},
         {.statId = SKILL_STAT, .subIndex = SkillSub(54, 4), .value = 2},

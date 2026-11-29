@@ -1,5 +1,6 @@
 #include "game/Unit.h"
 
+#include "DetailedStats.h"
 #include "PlugY.h"
 #include "UnitTables.h"
 #include "asm_thunks/asm_thunks.h"
@@ -444,24 +445,34 @@ void AppendStatsRaw(const D2StatStrc* stats, uint32_t count, std::vector<StatEnt
     }
 }
 
-// Append every (stat,sub,value) triple from a D2StatStrc array into `out`,
-// applying the 8.8 fixed-point shift for hp/mana/stamina stats. Used by
-// getStat(-2) (`GetDetailedStats`) which mirrors reference's
-// `InsertStatsNow` (JSUnit.cpp:1071-1075).
-void AppendStatsShifted(const D2StatStrc* stats, uint32_t count, std::vector<StatEntry>& out) {
-    out.reserve(out.size() + count);
-    for (uint32_t i = 0; i < count; ++i) {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic) - bounded by count
-        const auto& s = stats[i];
-        int32_t value = s.nValue;
-        if (IsFixedPointStat(static_cast<Stat>(s.nStat))) {
-            value >>= STAT_FIXED_POINT_SHIFT;
-        }
-        out.push_back(StatEntry{
-            .statId = static_cast<Stat>(s.nStat),
-            .subIndex = s.nLayer,
-            .value = value,
-        });
+// A (stat,sub,value) triple with the 8.8 fixed-point shift applied for hp/mana/stamina stats, as getStat(-2)
+// (`GetDetailedStats`) reads them, mirroring reference's `InsertStatsNow` (JSUnit.cpp:1071-1075).
+StatEntry ShiftedEntry(const D2StatStrc& s) {
+    int32_t value = s.nValue;
+    if (IsFixedPointStat(static_cast<Stat>(s.nStat))) {
+        value >>= STAT_FIXED_POINT_SHIFT;
+    }
+    return {
+        .statId = static_cast<Stat>(s.nStat),
+        .subIndex = s.nLayer,
+        .value = value,
+    };
+}
+
+void AppendStatsShifted(std::span<const D2StatStrc> stats, std::vector<StatEntry>& out) {
+    out.reserve(out.size() + stats.size());
+    for (const auto& s : stats) {
+        out.push_back(ShiftedEntry(s));
+    }
+}
+
+// Merge a stat array's shifted entries into `out`, a (stat, subindex) already there taking the new value.
+void MergeShifted(const D2StatsArrayStrc& stats, std::vector<StatEntry>& out) {
+    if (stats.pStat == nullptr) {
+        return;
+    }
+    for (const auto& s : std::span(stats.pStat, stats.nStatCount)) {
+        detailed_stats::Merge(ShiftedEntry(s), out);
     }
 }
 
@@ -520,29 +531,23 @@ std::vector<StatEntry> Unit::GetDetailedStats() const {
         return {};
     }
     std::vector<StatEntry> out;
-
-    auto appendList = [&out](D2StatListStrc* list) {
+    for (D2StatListStrc* list : {u->pStatListEx, lod114d::imports::d2common::STATLIST_GetStatListFromUnitStateAndFlag(
+                                                     u, State::None, StatListFlags::Magic)}) {
         if (list == nullptr) {
-            return;
+            continue;
         }
-        const auto& vec = list->Stats;
-        if (vec.pStat != nullptr) {
-            AppendStatsShifted(vec.pStat, vec.nStatCount, out);
-        }
+        MergeShifted(list->Stats, out);
         // Reference: `pStatList->dwFlags >> 24 & 0x80` is `dwFlags & 0x80000000`,
         // which is STATLIST_EXTENDED. STATLIST_StatListExCast already gates on
         // exactly that bit, so just rely on it - D2MOO's FullStats is the same
         // bucket reference walks via SetStatVec.
         if (auto* ex = STATLIST_StatListExCast(list)) {
-            if (ex->FullStats.pStat != nullptr) {
-                AppendStatsShifted(ex->FullStats.pStat, ex->FullStats.nStatCount, out);
-            }
+            MergeShifted(ex->FullStats, out);
         }
-    };
-
-    appendList(u->pStatListEx);
-    appendList(
-        lod114d::imports::d2common::STATLIST_GetStatListFromUnitStateAndFlag(u, State::None, StatListFlags::Magic));
+    }
+    // Plain entries first, so on a stat that also holds plain entries the skill entries follow its highest plain
+    // subindex; each group keeps its source order.
+    std::ranges::stable_partition(out, [](const StatEntry& e) { return !detailed_stats::IsSkillEntry(e); });
     return out;
 }
 
@@ -564,7 +569,7 @@ std::vector<StatListEntry> Unit::GetStatLists() const {
         StatListEntry entry{.flags = static_cast<StatListFlags>(list->dwFlags),
                             .stateNo = static_cast<State>(list->dwStateNo),
                             .stats = {}};
-        AppendStatsShifted(list->Stats.pStat, list->Stats.nStatCount, entry.stats);
+        AppendStatsShifted(std::span(list->Stats.pStat, list->Stats.nStatCount), entry.stats);
         out.push_back(std::move(entry));
     };
 

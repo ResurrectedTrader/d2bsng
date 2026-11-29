@@ -82,6 +82,8 @@ class Unit {
     std::vector<StatEntry> GetAllStats() const;
     // Returns detailed stat list for getStat(-2): includes both base stats and stat-list stats.
     // Reference: InsertStatsToGenericObject iterates pUnit->pStats and D2COMMON_GetStatList(pUnit, NULL, 0x40).
+    // Each (stat, subindex) appears once, holding the value of the last source that has it. Plain entries come
+    // first and skill entries (subindex > 0x200: skill << 6 | level) after them, each group in source order.
     std::vector<StatEntry> GetDetailedStats() const;
     std::vector<StatListEntry> GetStatLists() const;
 
