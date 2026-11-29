@@ -157,6 +157,7 @@ SiteState siteRequiredWork;
 SiteState siteUninterruptableHalt;
 SiteState siteNpcTextHeaderLoad, siteNpcTextPadding;
 SiteState siteNpcListFree, siteNpcListFreePadding;
+SiteState siteBaalProgression;
 
 // Conditional[] sites - installed only when their LaunchOptions toggle is set.
 // siteTempPathPerInstance is a d2bsng addition gated on -multi (multiInstance).
@@ -254,6 +255,18 @@ constexpr uint32_t NPC_TEXT_PADDING_RVA = 0x261435;
 // packet dispatcher discards its eax.
 constexpr uint32_t NPC_LIST_FREE_RVA = 0xA170C;
 constexpr uint32_t NPC_LIST_FREE_PADDING_RVA = 0xA1721;
+
+// d2bsng addition (unconditional): leaving an expansion game whose Baal end
+// cinematic played, CGAME_AppModeEnterGame (0x44F360) caches the character's
+// progression (save flags +0x1EF, bits 8..12) as 5 + 4 * difficulty - classic's
+// four acts per difficulty. The server's CLIENTS_UpdateCharacterProgression
+// (0x538680) stores act + 5 * difficulty for an expansion character, so after
+// Nightmare Baal the client holds 9 against the server's 10, and the lobby's
+// create-game form (0x445FF0, Hell from 10) keeps Hell disabled until a
+// character re-select reloads the flags from the realm's character list.
+// `shl eax, 0Ah; add eax, 500h` -> `lea eax, [eax+eax*4+5]; shl eax, 8; nop`
+// (eax = difficulty) caches 5 / 10 / 15 like the server.
+constexpr uint32_t BAAL_PROGRESSION_RVA = 0x4F6DB;
 
 // Fills in the names a 0x5A event packet leaves to the client, as reference
 // D2NetHandlers.cpp EventMessagesHandler does before firing gameevent.
@@ -1395,6 +1408,18 @@ void InstallAll() {
         }
     }
 
+    if (!siteBaalProgression.installed) {
+        constexpr std::array<uint8_t, 8> TIMES_FOUR = {0xC1, 0xE0, 0x0A, 0x05, 0x00, 0x05, 0x00, 0x00};
+        constexpr std::array<uint8_t, 8> TIMES_FIVE = {0x8D, 0x44, 0x80, 0x05, 0xC1, 0xE0, 0x08, 0x90};
+        const uintptr_t site = moduleBase + BAAL_PROGRESSION_RVA;
+        if (std::ranges::equal(TIMES_FOUR, std::span(reinterpret_cast<const uint8_t*>(site), TIMES_FOUR.size()))) {
+            WriteN(site, TIMES_FIVE.data(), TIMES_FIVE.size(), siteBaalProgression.original.data());
+            siteBaalProgression.installed = true;
+        } else {
+            spdlog::warn("Baal progression site at {:#x} does not hold the expected bytes - left unpatched", site);
+        }
+    }
+
     // Conditional[] sites - each gated on its LaunchOptions toggle.
     const auto& opts = game::GetLaunchOptions();
 
@@ -1490,6 +1515,7 @@ void RemoveAll() {
     RestoreSite(siteCreateWindowTitled, CREATE_WINDOW_TITLED_RVA, 6);
     RestoreSite(siteBypassMultiInstance, BYPASS_MULTI_INSTANCE_RVA, 6);
 
+    RestoreSite(siteBaalProgression, BAAL_PROGRESSION_RVA, 8);
     RestoreSite(siteNpcListFree, NPC_LIST_FREE_RVA, 2);
     RestoreSite(siteNpcListFreePadding, NPC_LIST_FREE_PADDING_RVA, 15);
     RestoreSite(siteNpcTextHeaderLoad, NPC_TEXT_HEADER_LOAD_RVA, 2);
