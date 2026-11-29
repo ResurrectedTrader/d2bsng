@@ -12,11 +12,11 @@ namespace d2bs::lod114d::hooks::drlg_activate {
 namespace {
 // DRLGACTIVATE_Update resumes its walk of the out-of-sight list at D2DrlgStrc::pDrlgRoom, which
 // nothing clears when DRLG_UpdateAndFreeInactiveRooms frees that room's level. The game's only
-// check reads the freed room's status byte. The client and the single-player server allocate
-// from one pool, so the block can by then be a server room, or any object whose byte at that
-// offset is ROOMSTATUS_CLIENT_OUT_OF_SIGHT; the walk then leaves the list and faults. A cursor
-// that is not on the list is cleared, which the game treats as a restart from the list head,
-// as it does when the room's status has changed.
+// check reads the freed room's status byte. By then any allocation can have reused the block, in
+// any game: an object whose byte at that offset is ROOMSTATUS_CLIENT_OUT_OF_SIGHT, or, with the
+// server in the same process, a server room on its own list. The walk then leaves the list and
+// faults. A cursor that is not on the list is cleared, which the game treats as a restart from the
+// list head, as it does when the room's status has changed.
 bool IsOnOutOfSightList(const D2DrlgStrc* drlg, const D2DrlgRoomStrc* room) {
     const auto* head = &drlg->tStatusRoomsLists[ROOMSTATUS_CLIENT_OUT_OF_SIGHT];
     if (room == head) {
