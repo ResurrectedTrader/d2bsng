@@ -466,6 +466,16 @@ void AppendStatsShifted(std::span<const D2StatStrc> stats, std::vector<StatEntry
     }
 }
 
+// Merge a stat array's shifted entries into `out`, a (stat, subindex) already there taking the new value.
+void MergeShifted(const D2StatsArrayStrc& stats, std::vector<StatEntry>& out) {
+    if (stats.pStat == nullptr) {
+        return;
+    }
+    for (const auto& s : std::span(stats.pStat, stats.nStatCount)) {
+        detailed_stats::Merge(ShiftedEntry(s), out);
+    }
+}
+
 bool StatEntryEqual(const StatEntry& a, const StatEntry& b) {
     return a.statId == b.statId && a.subIndex == b.subIndex && a.value == b.value;
 }
@@ -521,32 +531,23 @@ std::vector<StatEntry> Unit::GetDetailedStats() const {
         return {};
     }
     std::vector<StatEntry> out;
-
-    auto mergeVector = [&out](const D2StatsArrayStrc& vec) {
-        if (vec.pStat != nullptr) {
-            for (const auto& s : std::span(vec.pStat, vec.nStatCount)) {
-                detailed_stats::Add(out, ShiftedEntry(s));
-            }
-        }
-    };
-    auto mergeList = [&mergeVector](D2StatListStrc* list) {
+    for (D2StatListStrc* list : {u->pStatListEx, lod114d::imports::d2common::STATLIST_GetStatListFromUnitStateAndFlag(
+                                                     u, State::None, StatListFlags::Magic)}) {
         if (list == nullptr) {
-            return;
+            continue;
         }
-        mergeVector(list->Stats);
+        MergeShifted(list->Stats, out);
         // Reference: `pStatList->dwFlags >> 24 & 0x80` is `dwFlags & 0x80000000`,
         // which is STATLIST_EXTENDED. STATLIST_StatListExCast already gates on
         // exactly that bit, so just rely on it - D2MOO's FullStats is the same
         // bucket reference walks via SetStatVec.
         if (auto* ex = STATLIST_StatListExCast(list)) {
-            mergeVector(ex->FullStats);
+            MergeShifted(ex->FullStats, out);
         }
-    };
-
-    mergeList(u->pStatListEx);
-    mergeList(
-        lod114d::imports::d2common::STATLIST_GetStatListFromUnitStateAndFlag(u, State::None, StatListFlags::Magic));
-    detailed_stats::PutSkillsLast(out);
+    }
+    // Plain entries first, so on a stat that also holds plain entries the skill entries follow its highest plain
+    // subindex; each group keeps its source order.
+    std::ranges::stable_partition(out, [](const StatEntry& e) { return !detailed_stats::IsSkillEntry(e); });
     return out;
 }
 

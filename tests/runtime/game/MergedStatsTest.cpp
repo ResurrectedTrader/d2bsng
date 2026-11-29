@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <vector>
 
 #include "backends/lod114d/game/DetailedStats.h"
@@ -12,14 +13,14 @@ namespace {
 constexpr auto SKILL_STAT = Stat::ItemChargedSkill;
 constexpr auto PLAIN_STAT = Stat::Strength;
 
-// GetDetailedStats' merge over its sources, in order.
+// GetDetailedStats over its sources, in order: each entry merged, then plain entries before skill entries.
 std::vector<StatEntry> Merge(const std::vector<StatEntry>& sources) {
-    std::vector<StatEntry> merged;
+    std::vector<StatEntry> out;
     for (const StatEntry& entry : sources) {
-        d2bs::game::detailed_stats::Add(merged, entry);
+        d2bs::game::detailed_stats::Merge(entry, out);
     }
-    d2bs::game::detailed_stats::PutSkillsLast(merged);
-    return merged;
+    std::ranges::stable_partition(out, [](const StatEntry& e) { return !d2bs::game::detailed_stats::IsSkillEntry(e); });
+    return out;
 }
 
 // skill << 6 | level, as the game packs a skill entry's subindex.
