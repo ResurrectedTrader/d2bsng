@@ -4,6 +4,8 @@
 #include <bcrypt.h>
 #include <format>
 #include <fstream>
+#include <iterator>
+#include <span>
 #include <vector>
 
 #pragma comment(lib, "bcrypt.lib")
@@ -21,7 +23,7 @@ std::string BytesToHex(const std::vector<uint8_t> &bytes) {
 }
 
 // Compute hash of raw data using BCrypt
-std::string ComputeHash(const wchar_t *algorithmId, const uint8_t *data, size_t dataLen) {
+std::string ComputeHash(const wchar_t *algorithmId, std::span<const uint8_t> data) {
     BCRYPT_ALG_HANDLE hAlgorithm = nullptr;
     BCRYPT_HASH_HANDLE hHash = nullptr;
 
@@ -43,7 +45,7 @@ std::string ComputeHash(const wchar_t *algorithmId, const uint8_t *data, size_t 
     }
 
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) - BCrypt API takes non-const PUCHAR but doesn't modify data
-    if (BCryptHashData(hHash, const_cast<PUCHAR>(data), dataLen, 0) != 0) {
+    if (BCryptHashData(hHash, const_cast<PUCHAR>(data.data()), data.size(), 0) != 0) {
         BCryptDestroyHash(hHash);
         BCryptCloseAlgorithmProvider(hAlgorithm, 0);
         return {};
@@ -61,21 +63,25 @@ std::string ComputeHash(const wchar_t *algorithmId, const uint8_t *data, size_t 
 
     return BytesToHex(hashBytes);
 }
+
+std::span<const uint8_t> BytesOf(const std::string &data) {
+    return {reinterpret_cast<const uint8_t *>(data.data()), data.size()};
+}
 }  // namespace
 
 std::string HashString(const wchar_t *algorithmId, const std::string &data) {
-    return ComputeHash(algorithmId, reinterpret_cast<const uint8_t *>(data.data()), data.size());
+    return ComputeHash(algorithmId, BytesOf(data));
 }
 
 std::string HashFile(const wchar_t *algorithmId, const std::filesystem::path &filePath) {
-    // Open in text mode to match reference behavior - CRLF is translated to LF before hashing
-    std::ifstream file(filePath);
+    std::ifstream file(filePath, std::ios::binary);
     if (!file.is_open()) {
         return {};
     }
-
-    std::string contents((std::istreambuf_iterator(file)), std::istreambuf_iterator<char>());
-
-    return ComputeHash(algorithmId, reinterpret_cast<const uint8_t *>(contents.data()), contents.size());
+    const std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (file.bad()) {
+        return {};
+    }
+    return ComputeHash(algorithmId, BytesOf(contents));
 }
 }  // namespace d2bs::utils
