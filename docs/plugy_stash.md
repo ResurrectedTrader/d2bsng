@@ -252,9 +252,9 @@ pool. No page switch is involved: the pool is independent of the page shown.
    anything" test and the id set to wait for. The wait is for a server item
    action packet (0x9C, or 0x9D with a vanilla action byte below PlugY's 0x18
    function range) naming the item that left or reached the cursor. A
-   backend-internal tap on the incoming packet intercept
-   (`hooks::intercepts::SetIncomingPacketObserver`) records the item ids it sees
-   on the game thread; the script thread polls with locks released. A click that
+   call from the incoming packet intercept (`plugy::OnIncomingPacket`, which
+   returns at once unless a click is waiting) records the item ids it sees on the
+   game thread; the script thread polls with locks released. A click that
    changed nothing (empty cell with an empty cursor, a placement the game
    rejected) sent nothing and skips the wait. Timeout 2 s, logged; the click
    result is still returned.

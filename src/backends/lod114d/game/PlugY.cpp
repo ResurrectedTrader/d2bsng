@@ -4,7 +4,6 @@
 #include "game/GameLock.h"
 #include "game/Unit.h"
 #include "hooks/InlinePatch.h"
-#include "hooks/Intercepts.h"
 #include "imports/D2Client.h"
 #include "imports/D2Common.h"
 #include "imports/extras/PlugY.h"
@@ -315,17 +314,24 @@ extern "C" HMODULE __stdcall StartupLoadLibrary(LPCSTR name) {
 }
 
 // The one or two item ids the current click is waiting for the server to name,
-// and whether it has. The one script thread inside WithActivePage (serialised by
-// its operation mutex) sets the targets before arming the observer and reads the
-// flag; the packet observer sets the flag on the game thread. All atomic, so the
-// observer holds no lock and cannot match against a partially-written target.
+// whether a click is waiting, and whether the server has named one. The one script
+// thread inside WithActivePage (serialised by its operation mutex) sets the targets
+// before raising isAwaitingAck and reads ackSeen; OnIncomingPacket sets ackSeen on
+// the game thread. All atomic, so the packet path holds no lock and cannot match
+// against a partially-written target.
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 std::atomic<uint32_t> ackTargetA{0};
 std::atomic<uint32_t> ackTargetB{0};
 std::atomic<bool> ackSeen{false};
+std::atomic<bool> isAwaitingAck{false};
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
+}  // namespace
+
 void OnIncomingPacket(std::span<const uint8_t> packet) {
+    if (!isAwaitingAck.load(std::memory_order_acquire)) {
+        return;
+    }
     // Server -> client item action packets (0x9C: item on the ground / the player,
     // 0x9D: item on an owned unit), item id at offset 4. PlugY reuses id 0x9D for its
     // own page updates with a function byte from 0x18 up, above the vanilla action
@@ -350,6 +356,8 @@ void OnIncomingPacket(std::span<const uint8_t> packet) {
     }
 }
 
+namespace {
+
 // The client applies an item click locally and only then tells the server, and
 // a page switch sent right behind the click can overtake it: the server would
 // then park the page before it sees the pick-up, reject the pick-up, and leave
@@ -369,17 +377,17 @@ ClickResult ClickAndAwaitAck(const std::function<ClickResult()>& action) {
     if (result == ClickResult::Dispatched && cursorAfter != cursorBefore) {
         // The server's item packet names the item that left or reached the cursor;
         // wait for exactly that id. Publish the targets and clear the flag before
-        // arming the observer, whose store-release install orders them ahead of any
-        // packet the game thread then delivers.
+        // raising isAwaitingAck, whose store-release orders them ahead of any packet
+        // the game thread then delivers.
         ackSeen.store(false, std::memory_order_relaxed);
         ackTargetA.store(cursorBefore, std::memory_order_relaxed);
         ackTargetB.store(cursorAfter, std::memory_order_relaxed);
-        lod114d::hooks::intercepts::SetIncomingPacketObserver(&OnIncomingPacket);
+        isAwaitingAck.store(true, std::memory_order_release);
         constexpr std::chrono::milliseconds ITEM_ACK_TIMEOUT{2000};
         if (!PollUntil(ITEM_ACK_TIMEOUT, POLL_INTERVAL, [] { return ackSeen.load(std::memory_order_acquire); })) {
             Logger()->warn("no server acknowledgement for the stash click within {} ms", ITEM_ACK_TIMEOUT.count());
         }
-        lod114d::hooks::intercepts::SetIncomingPacketObserver(nullptr);
+        isAwaitingAck.store(false, std::memory_order_release);
         ackTargetA.store(0, std::memory_order_relaxed);
         ackTargetB.store(0, std::memory_order_relaxed);
     }
