@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -74,5 +75,10 @@ ClickResult ClickParkedItem(ClickButton button, const Unit& item);
 // sharedGold updates when the server's reply lands. false when there is no shared
 // pool or nothing can move.
 bool MoveSharedGold(GoldActionMode mode);
+
+// Every packet the client receives, from the receive intercept (P3) on the game thread before the frontend's
+// callbacks, with no block authority. Returns at once unless a stash click is waiting for the server to acknowledge
+// it (ClickAndAwaitAck), in which case it notes the item action packet that names the clicked item.
+void OnIncomingPacket(std::span<const uint8_t> packet);
 
 }  // namespace d2bs::game::plugy

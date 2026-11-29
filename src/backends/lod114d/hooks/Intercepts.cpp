@@ -96,6 +96,7 @@
 #include "utils/threadutils.h"
 #include "utils/utils.h"
 
+#include "PlugY.h"
 #include "UnitTables.h"
 
 #include <D2Items.h>       // D2ItemSaveStrc, D2C_ItemModes
@@ -169,7 +170,6 @@ SiteState siteReadPacing;
 std::atomic clickActionActive{false};
 std::atomic<D2UnitStrc*> clickActionUnit{nullptr};
 
-std::atomic<IncomingPacketObserver> incomingPacketObserver{nullptr};
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 constexpr uint32_t P1_RVA = 0x7C89D;
@@ -420,9 +420,7 @@ extern "C" uint32_t __fastcall OnGamePacketReceived(uint8_t* packet, uint32_t si
     if (packet == nullptr || size == 0) {
         return 1;  // pass through
     }
-    if (auto* observer = incomingPacketObserver.load(std::memory_order_acquire); observer != nullptr) {
-        observer(std::span<const uint8_t>{packet, size});
-    }
+    game::plugy::OnIncomingPacket(std::span<const uint8_t>{packet, size});
     if (IsWarpOfRoomlessDeadUnit(std::span<const uint8_t>{packet, size})) {
         return 0;
     }
@@ -1196,10 +1194,6 @@ bool Init() {
     classicCdKey = opts.classicCdKey.empty() ? nullptr : opts.classicCdKey.c_str();
     lodCdKey = opts.lodCdKey.empty() ? nullptr : opts.lodCdKey.c_str();
     return true;
-}
-
-void SetIncomingPacketObserver(IncomingPacketObserver observer) {
-    incomingPacketObserver.store(observer, std::memory_order_release);
 }
 
 void InstallAll() {
