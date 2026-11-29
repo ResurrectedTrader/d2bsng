@@ -75,6 +75,7 @@
 #include <variant>
 
 // ReSharper disable once CppUnusedIncludeDirective - inline body of Party::FindById
+#include "console/PacketInspector.h"
 #include "game/Finders.h"
 #include "game/GameCallbacks.h"
 #include "game/GameHelpers.h"
@@ -420,6 +421,7 @@ extern "C" uint32_t __fastcall OnGamePacketReceived(uint8_t* packet, uint32_t si
     if (packet == nullptr || size == 0) {
         return 1;  // pass through
     }
+    console::packet_inspector::Capture(std::span<const uint8_t>{packet, size}, true);
     game::plugy::OnIncomingPacket(std::span<const uint8_t>{packet, size});
     if (IsWarpOfRoomlessDeadUnit(std::span<const uint8_t>{packet, size})) {
         return 0;
@@ -557,6 +559,9 @@ extern "C" uint32_t __fastcall OnGamePacketReceived(uint8_t* packet, uint32_t si
 // P4: GamePacketSent. ecx=packet, edx=size (the naked thunk pulls them off
 // the saved context - see the asm body). Returns non-zero to allow.
 extern "C" uint32_t __fastcall OnGamePacketSent(uint8_t* packet, uint32_t size) {
+    if (packet != nullptr && size != 0) {
+        console::packet_inspector::Capture(std::span<const uint8_t>{packet, size}, false);
+    }
     const auto* cb = GetActiveCallbacks();
     if (cb == nullptr || cb->onGamePacketSent == nullptr || packet == nullptr || size == 0) {
         return 1;
