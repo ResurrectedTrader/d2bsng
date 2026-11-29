@@ -14,7 +14,7 @@
 //      `hooks::GetActiveCallbacks()` (the framework-owned `GameCallbacks`).
 //   3. Tail-calls the original target (or returns early to block the action).
 //
-// The defensive intercepts (P5/P9/P18/P20-22) have no callback - they're
+// The defensive intercepts (P5/P18/P20-22) have no callback - they're
 // behavioural patches the game needs to run cleanly under d2bs.
 //
 // This header exposes only lifecycle hooks and the WithSelectedUnit scope

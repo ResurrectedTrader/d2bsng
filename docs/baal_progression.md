@@ -19,6 +19,6 @@ nop
 
 so the cache matches the server. Nothing jumps into the replaced range; hook removal restores the original bytes. Scripts that re-select the character after Nightmare Baal keep working.
 
-The congrats-screen intercept (P9 in `hooks/Intercepts.cpp`, `SetMaxDiff`, after reference d2bs) also writes progression 10 after a non-Hell Baal, but only from the screen's `D2GFX_EndScene` call (`0x44EBEF`). `CGAME_CongratsLoop` reaches that call only on a pass that draws (`D2GFX_EndCutSceneReturnSceneState` is 0 and `D2GFX_BeginScene` succeeds), and P8 makes the loop leave after its first pass, so a first pass that does not draw leaves the 9 in place. The patch above fixes the value at its source either way.
+Reference d2bs instead raises the cache to 10 from the end screen (`SetMaxDiff` in `D2Handlers.cpp`, hooked on `CGAME_CongratsLoop`'s `D2GFX_EndScene` call at `0x44EBEF`). That runs only on a pass of the loop that draws (`D2GFX_EndCutSceneReturnSceneState` is 0 and `D2GFX_BeginScene` succeeds), and the P8 flip in `hooks/Intercepts.cpp` makes the loop leave after its first pass, so it can miss; written after any non-Hell Baal, 10 would also unlock Hell after Normal Baal. d2bsng writes nothing on the end screen: the patched instruction is the only writer after Baal.
 
-Validation: site, encodings and the server formula inspected in IDA; a 1.14d simulator party run where a character finishes Nightmare Baal and creates a Hell game from the lobby without re-selecting.
+Validation: site, encodings and the server formula inspected in IDA; 1.14d simulator party runs that stay in the lobby: after Normal Baal the cache holds 5 (Nightmare enabled, Hell not), after Nightmare Baal 10 (Hell enabled), with no re-select.

@@ -230,7 +230,6 @@ inline GameVar<int32_t> gnRecentTradeId{0x3C0E7C};
 // after the trade ends.
 inline GameVar<std::array<wchar_t, 16>> gwszRecentTradeName{0x3C0E84};
 
-inline GameVar<uint32_t> gbExpCharFlag{0x3A04F4};
 inline GameVar<uint32_t> gnMapId{0x3A0638};
 
 inline GameVar<game::MoveMode> gbAlwaysRun{0x3A0660};

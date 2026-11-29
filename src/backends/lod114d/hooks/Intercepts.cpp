@@ -11,7 +11,6 @@
 //   P4  0x52AE5A  JMP/5     75 06 33 C0 5D                    OK  -> cond + epilog
 //   P5  0x462D72  CALL/5    E8 99 4C 00 00                    OK  -> GetSelectedUnit
 //   P8  0x44EBFB  byte/1    74                                OK  -> flip JZ->JNZ
-//   P9  0x44EBEF  CALL/5    E8 9C 75 0A 00                    OK  -> D2GFX_EndScene
 //   P14 0x521B20  CALL/7    8B 55 08 8B CB FF D7              OK  -> ChatPacketRecv
 //   P15 0x448813  CALL/7    81 EC 74 06 00 00 57              OK  -> Whisper_I
 //   P16 0x442A61  CALL/5    E8 6A FE FF FF                    OK  -> ChannelInput_I
@@ -65,7 +64,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <bit>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -122,7 +120,6 @@ uintptr_t lvlSubPickContinue = 0, lvlSubPickDone = 0;
 uintptr_t inputCall = 0;
 uintptr_t receivePacket = 0;
 uintptr_t sendPacketII = 0;
-uintptr_t endScene = 0;
 uintptr_t channelInput = 0;
 uintptr_t drawSprites = 0;
 uintptr_t d2gameExit0 = 0;
@@ -148,7 +145,7 @@ struct SiteState {
 };
 
 SiteState siteP1, siteP2, siteP3, siteP4, siteP5;
-SiteState siteP8, siteP9, siteP14, siteP15, siteP16;
+SiteState siteP8, siteP14, siteP15, siteP16;
 SiteState siteP17, siteP18, siteP19, siteP21, siteP22;
 SiteState siteLvlSubPlace, siteLvlSubPick;
 
@@ -181,7 +178,6 @@ constexpr uint32_t P3_RVA = 0x5F802;
 constexpr uint32_t P4_RVA = 0x12AE5A;
 constexpr uint32_t P5_RVA = 0x62D72;
 constexpr uint32_t P8_RVA = 0x4EBFB;
-constexpr uint32_t P9_RVA = 0x4EBEF;
 constexpr uint32_t P14_RVA = 0x121B20;
 constexpr uint32_t P15_RVA = 0x48813;
 constexpr uint32_t P16_RVA = 0x42A61;
@@ -888,45 +884,6 @@ extern "C" D2UnitStrc* OnGetSelectedUnit() {
     return imports::d2client::UNITS_GetSelectedUnit();
 }
 
-// P9: CongratsScreen. Original CALL/5 at 0x44EBEF -> D2GFX_EndScene.
-// Bumps the character flags' progression (CharFlag::ProgressionMask, the acts
-// completed across all difficulties; the byte the reference calls nMaxDiff) to
-// 10 - any value high enough to enable the next difficulty selector - after
-// the Baal credits roll on any non-Hell difficulty, so Nightmare unlocks after
-// Normal-Baal and Hell unlocks after Nightmare-Baal.
-//
-// Reference d2bs (D2Handlers.cpp:436) fired this only on Nightmare:
-//     if (D2CLIENT_GetDifficulty() == 1) { ... nMaxDiff = 10; }
-// We believe that was a bug - Normal -> Nightmare needs the same unlock
-// and there's no documented reason to skip it. We widen the gate to
-// `< DIFFMODE_HELL`. The expansion-class gate stays (Hell is LoD-only).
-// If the game-side progression flag turns out to handle the Normal ->
-// Nightmare transition itself, the symptom is benign (we'd be writing
-// the same value the game already wrote).
-extern "C" void SetMaxDiff() {
-    if (game::GetDifficulty() < game::Difficulty::Hell && *imports::d2client::gbExpCharFlag != 0) {
-        auto* pData = *imports::d2launch::gpConfig;
-        if (pData != nullptr) {
-            constexpr uint16_t UNLOCKED_PROGRESSION = 10;
-            constexpr auto PROGRESSION_SHIFT = std::countr_zero(std::to_underlying(game::CharFlag::ProgressionMask));
-            const auto flags = static_cast<game::CharFlag>(pData->unpackedCTemp.nCharacterSaveFlags);
-            pData->unpackedCTemp.nCharacterSaveFlags =
-                std::to_underlying((flags & ~game::CharFlag::ProgressionMask) |
-                                   static_cast<game::CharFlag>(UNLOCKED_PROGRESSION << PROGRESSION_SHIFT));
-        }
-    }
-}
-
-extern "C" __declspec(naked) void CongratsScreenThunk() {
-    __asm {
-        call dword ptr [endScene]
-        pushad
-        call SetMaxDiff
-        popad
-        ret
-    }
-}
-
 // P14: ChatPacketRecv. Original CALL/7. Reference computes `ecx = ebx-4,
 // edx = [ebp+8]+4`, dispatches, then conditionally `call edi`.
 extern "C" __declspec(naked) void ChatPacketRecvThunk() {
@@ -1193,11 +1150,10 @@ bool Init() {
         const wchar_t* name;
         bool resolved;
     };
-    const std::array<Probe, 12> probes = {{
+    const std::array<Probe, 11> probes = {{
         {.name = L"D2CLIENT InputCall_I", .resolved = imports::d2client::InputCall_I.IsResolved()},
         {.name = L"D2NET ReceivePacket_I", .resolved = imports::d2net::CLIENT_ReceivePacket_I.IsResolved()},
         {.name = L"D2CLIENT SendPacket_II", .resolved = imports::d2client::SendPacket_II.IsResolved()},
-        {.name = L"D2GFX D2GFX_EndScene", .resolved = imports::d2gfx::D2GFX_EndScene.IsResolved()},
         {.name = L"D2MULTI ChannelInput_I", .resolved = imports::d2multi::ChannelInput_I.IsResolved()},
         {.name = L"D2WIN DrawSprites", .resolved = imports::d2win::D2WIN_DrawSprites.IsResolved()},
         {.name = L"D2GAME Exit", .resolved = imports::d2game::D2GAME_Exit.IsResolved()},
@@ -1226,7 +1182,6 @@ bool Init() {
     inputCall = imports::d2client::InputCall_I.Addr();
     receivePacket = reinterpret_cast<uintptr_t>(imports::d2net::CLIENT_ReceivePacket_I.Ptr());
     sendPacketII = imports::d2client::SendPacket_II.Addr();
-    endScene = imports::d2gfx::D2GFX_EndScene.Addr();
     channelInput = imports::d2multi::ChannelInput_I.Addr();
     drawSprites = reinterpret_cast<uintptr_t>(imports::d2win::D2WIN_DrawSprites.Ptr());
     d2gameExit0 = reinterpret_cast<uintptr_t>(imports::d2game::D2GAME_Exit.Ptr());
@@ -1323,7 +1278,8 @@ void InstallAll() {
     InstallSite(siteP4, P4_RVA, &GamePacketSentThunk, 5, /*isJmp=*/true);
     InstallSite(siteP5, P5_RVA, reinterpret_cast<void (*)()>(&OnGetSelectedUnit), 5, /*isJmp=*/false);
 
-    // P8 byte flip: 0x74 (JZ) -> 0x75 (JNZ). Pairs with P9.
+    // P8 byte flip: 0x74 (JZ) -> 0x75 (JNZ). CGAME_CongratsLoop then leaves after its first pass instead of waiting
+    // for the end screen's OK click.
     {
         uint8_t saved = 0;
         if (!siteP8.installed) {
@@ -1333,7 +1289,6 @@ void InstallAll() {
         }
     }
 
-    InstallSite(siteP9, P9_RVA, &CongratsScreenThunk, 5, /*isJmp=*/false);
     InstallSite(siteP14, P14_RVA, &ChatPacketRecvThunk, 7, /*isJmp=*/false);
     InstallSite(siteP15, P15_RVA, &WhisperThunk, 7, /*isJmp=*/false);
     InstallSite(siteP16, P16_RVA, &ChannelInputThunk, 5, /*isJmp=*/false);
@@ -1534,7 +1489,6 @@ void RemoveAll() {
     RestoreSite(siteP16, P16_RVA, 5);
     RestoreSite(siteP15, P15_RVA, 7);
     RestoreSite(siteP14, P14_RVA, 7);
-    RestoreSite(siteP9, P9_RVA, 5);
 
     if (siteP8.installed) {
         RestoreByte(moduleBase + P8_RVA, siteP8.original[0]);
