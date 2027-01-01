@@ -177,7 +177,7 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
     /// @param dstY {number} - destination y world coordinate
     /// @param reductionType {number} - path reduction mode (default 0): 0 = walk, 1 = teleport, 2 = none, 3 = callback
     /// (requires reject/reduce/mutate)
-    /// @param radius {number} - search radius (default 20)
+    /// @param radius {number} - spacing of a walk or teleport path's points (default 20); 1 to 100 for teleport
     /// @param reject {function} - rejects a point; required when reductionType == 3
     /// @param reduce {function} - reduces the point list; required when reductionType == 3
     /// @param mutate {function} - mutates a point; required when reductionType == 3
@@ -193,6 +193,7 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
     /// @throws {Error} - area is 0 (invalid level)
     /// @throws {Error} - the level is not loaded: it is not in the player's current act ("Level not loaded")
     /// @throws {RangeError} - reductionType is outside 0-3
+    /// @throws {RangeError} - reductionType is 1 and radius is outside 1-100
     /// @throws {Error} - reductionType is 3 but reject/reduce/mutate functions are missing ("getPath reduction type 3
     /// needs reject, reduce and mutate functions")
     /// @throws {*} - whatever a reject, reduce or mutate callback throws: it ends the search, and getPath rethrows it
@@ -231,6 +232,14 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
 
             if (reductionType > static_cast<uint32_t>(navigation::ReductionType::JSCallback)) {
                 error::ThrowRangeError(isolate, "reductionType must be 0-3");
+                return;
+            }
+
+            // The teleport search scans (2 * radius + 1)^2 offsets for its jump targets.
+            constexpr uint32_t MAX_TELEPORT_RADIUS = 100;
+            if (reductionType == static_cast<uint32_t>(navigation::ReductionType::Teleport) &&
+                (radius == 0 || radius > MAX_TELEPORT_RADIUS)) {
+                error::ThrowRangeError(isolate, "getPath teleport radius must be 1-100");
                 return;
             }
 
