@@ -93,6 +93,44 @@ String.prototype.contains = String.prototype.includes;
 Array.prototype.contains = Array.prototype.includes;
 )";
 
+// flag: stringRegexFlags
+constexpr std::string_view PRELUDE_STRING_REGEX_FLAGS = R"(
+// SpiderMonkey's match / search / replace took RegExp flags as a trailing argument:
+// 'Kept'.match('kept', 'i'). The standard has no such argument, so V8 ignores it and matches
+// case-sensitively. As in SpiderMonkey, the flags are ignored when the pattern is already a
+// RegExp, and replace takes the pattern literally where match and search compile it.
+(() => {
+  'use strict';
+  const { match, search, replace } = String.prototype;
+
+  const takesFlags = (pattern, flags) =>
+    typeof flags === 'string' && pattern?.[Symbol.match] === undefined;
+  const escapePattern = (pattern) => String(pattern).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+
+  // Method shorthand keeps each function's standard name and length.
+  const methods = {
+    match(pattern) {
+      const flags = arguments[1];
+      return match.call(this, takesFlags(pattern, flags) ? new RegExp(pattern, flags) : pattern);
+    },
+    search(pattern) {
+      const flags = arguments[1];
+      return search.call(this, takesFlags(pattern, flags) ? new RegExp(pattern, flags) : pattern);
+    },
+    replace(pattern, replacement) {
+      const flags = arguments[2];
+      return replace.call(
+        this, takesFlags(pattern, flags) ? new RegExp(escapePattern(pattern), flags) : pattern, replacement);
+    },
+  };
+  for (const name of Object.keys(methods)) {
+    Object.defineProperty(String.prototype, name, {
+      value: methods[name], enumerable: false, writable: true, configurable: true,
+    });
+  }
+})();
+)";
+
 // flag: errorStackTrace
 constexpr std::string_view PRELUDE_ERROR_STACK_TRACE = R"(
 // Adjust default error stack trace limit
@@ -230,6 +268,9 @@ void ApplyCompatibilityPrelude(v8::Isolate* isolate, v8::Local<v8::Context> cont
     std::string prelude;
     if (compat.IsEnabled("stringContains")) {
         prelude += PRELUDE_STRING_CONTAINS;
+    }
+    if (compat.IsEnabled("stringRegexFlags")) {
+        prelude += PRELUDE_STRING_REGEX_FLAGS;
     }
     if (compat.IsEnabled("errorStackTrace")) {
         prelude += PRELUDE_ERROR_STACK_TRACE;
