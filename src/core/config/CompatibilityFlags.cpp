@@ -93,6 +93,11 @@ void CompatibilityFlags::RegisterDefaults() {
     /// name is includes()).
     Register("stringContains");
 
+    /// @description RegExp flags as a trailing argument of String.prototype.match / search / replace, e.g.
+    /// text.match("kept", "i") (SpiderMonkey extension; the standard methods ignore the argument). Ignored when the
+    /// pattern is already a RegExp.
+    Register("stringRegexFlags");
+
     /// @description SpiderMonkey-style Error stack traces: a 'func@file:line:col' Error.prepareStackTrace formatter
     /// plus a raised Error.stackTraceLimit, which require.js / LazyLoader parse to resolve relative imports.
     Register("errorStackTrace");
