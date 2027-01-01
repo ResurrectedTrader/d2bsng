@@ -35,6 +35,7 @@ framework calls `RegisterDefaults()`, then registers every entry returned by
 | flag | gates |
 |------|-------|
 | `stringContains` | `String.prototype.contains` / `Array.prototype.contains` aliases (prelude) |
+| `stringRegexFlags` | RegExp flags as a trailing argument of `String.prototype.match` / `search` / `replace`, e.g. `text.match("kept", "i")` (prelude); ignored when the pattern is already a RegExp, and `replace` takes a string pattern literally |
 | `errorStackTrace` | the `func@file:line:col` `Error.prepareStackTrace` formatter **and** the raised `Error.stackTraceLimit` (prelude); require.js / LazyLoader parse this format and depend on the depth, so they are one flag |
 | `errorSpiderMonkeyProps` | non-standard `Error.prototype` `fileName` / `lineNumber` / `columnNumber` accessors (prelude) |
 | `objectToSource` | the `Object.prototype.toSource` shim (prelude) |
@@ -128,8 +129,8 @@ Compatibility.reset()               // restore all flags to their defaults (enab
 The flags are read at different points, so a runtime toggle has different reach
 per flag:
 
-- **Prelude flags** (`stringContains`, `errorStackTrace`, `errorSpiderMonkeyProps`,
-  `objectToSource`) are read in `ApplyCompatibilityPrelude`, once per V8 context
+- **Prelude flags** (`stringContains`, `stringRegexFlags`, `errorStackTrace`,
+  `errorSpiderMonkeyProps`, `objectToSource`) are read in `ApplyCompatibilityPrelude`, once per V8 context
   when a script starts. Toggling affects scripts started afterwards, not a
   context already running.
 - **CompileSource flag** (`constRunnableRewrite`) is read when a
