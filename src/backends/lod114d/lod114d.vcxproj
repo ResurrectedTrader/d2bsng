@@ -133,7 +133,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="game\ControlHelpers.h" />
-    <ClInclude Include="game\DetailedStats.h" />
     <ClInclude Include="game\DrlgHelpers.h" />
     <ClInclude Include="game\LaunchOptions.h" />
     <ClInclude Include="game\PlugY.h" />
