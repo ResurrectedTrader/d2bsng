@@ -2,24 +2,11 @@
 
 #include <sqlite3.h>
 #include <v8.h>
-#include <format>
 #include <string>
 
 #include "api/core/Convert.h"
-#include "api/core/Error.h"
-// ReSharper disable once CppUnusedIncludeDirective - EnumName / format_as for the enumerations below
-#include "RuntimeEnumNames.h"
 
 namespace d2bs::runtime::api::classes {
-
-enum class BindResult : uint8_t {
-    Bound,
-    // Not a bindable value; nothing was reported, so the caller throws its own message.
-    BadType,
-    // SQLite refused the binding (a parameter index out of range, a statement that is mid-step); an Error is
-    // pending.
-    Failed,
-};
 
 // Bind a single V8 value to a prepared sqlite3 statement at the given 1-based
 // parameter index. Rules match the reference d2bs JS SQLite API:
@@ -27,11 +14,10 @@ enum class BindResult : uint8_t {
 //   string         -> TEXT (copied via SQLITE_TRANSIENT)
 //   number (int32) -> INTEGER
 //   number (other) -> REAL
-//   boolean        -> INTEGER 1/0
+//   boolean        -> TEXT "true"/"false" (legacy contract)
 //   ArrayBuffer, typed array / DataView -> BLOB of its bytes (copied)
-//   other          -> BadType
-inline BindResult BindValue(v8::Isolate* isolate, v8::Local<v8::Value> value, sqlite3_stmt* handle, int32_t paramIdx) {
-    int32_t rc = SQLITE_OK;
+//   other          -> returns false (caller throws appropriate error)
+inline bool BindValue(v8::Isolate* isolate, v8::Local<v8::Value> value, sqlite3_stmt* handle, int32_t paramIdx) {
     if (value->IsArrayBuffer() || value->IsArrayBufferView()) {
         const uint8_t* bytes = nullptr;
         size_t size = 0;
@@ -46,33 +32,32 @@ inline BindResult BindValue(v8::Isolate* isolate, v8::Local<v8::Value> value, sq
         }
         // A null pointer would bind NULL, which an empty buffer is not.
         if (size == 0) {
-            rc = sqlite3_bind_zeroblob(handle, paramIdx, 0);
+            sqlite3_bind_zeroblob(handle, paramIdx, 0);
         } else {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast) - C-style cast in sqlite3 macro
-            rc = sqlite3_bind_blob64(handle, paramIdx, bytes, size, SQLITE_TRANSIENT);
+            sqlite3_bind_blob64(handle, paramIdx, bytes, size, SQLITE_TRANSIENT);
         }
-    } else if (value->IsNullOrUndefined()) {
-        rc = sqlite3_bind_null(handle, paramIdx);
-    } else if (value->IsBoolean()) {
-        rc = sqlite3_bind_int(handle, paramIdx, value->BooleanValue(isolate) ? 1 : 0);
+        return true;
+    }
+    if (value->IsNullOrUndefined()) {
+        sqlite3_bind_null(handle, paramIdx);
     } else if (value->IsString()) {
         std::string str = convert::ToString(isolate, value);
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast) - C-style cast in sqlite3 macro
-        rc = sqlite3_bind_text(handle, paramIdx, str.c_str(), static_cast<int32_t>(str.length()), SQLITE_TRANSIENT);
+        sqlite3_bind_text(handle, paramIdx, str.c_str(), static_cast<int32_t>(str.length()), SQLITE_TRANSIENT);
     } else if (value->IsNumber()) {
         if (value->IsInt32()) {
-            rc = sqlite3_bind_int(handle, paramIdx, convert::To<int32_t>(isolate, value));
+            sqlite3_bind_int(handle, paramIdx, convert::To<int32_t>(isolate, value));
         } else {
-            rc = sqlite3_bind_double(handle, paramIdx, convert::To<double>(isolate, value));
+            sqlite3_bind_double(handle, paramIdx, convert::To<double>(isolate, value));
         }
+    } else if (value->IsBoolean()) {
+        const char* boolStr = value->BooleanValue(isolate) ? "true" : "false";
+        sqlite3_bind_text(handle, paramIdx, boolStr, -1, SQLITE_STATIC);
     } else {
-        return BindResult::BadType;
+        return false;
     }
-    if (rc != SQLITE_OK) {
-        error::ThrowError(isolate, std::format("Could not bind parameter {}: {}", paramIdx, sqlite3_errstr(rc)));
-        return BindResult::Failed;
-    }
-    return BindResult::Bound;
+    return true;
 }
 
 }  // namespace d2bs::runtime::api::classes
