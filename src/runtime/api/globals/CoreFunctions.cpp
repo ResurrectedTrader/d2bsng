@@ -493,13 +493,11 @@ void RegisterCoreFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
             args.GetReturnValue().Set(convert::ToJS(args.GetIsolate(), core::speedhack::GetSpeed()));
         });
 
-    /// @description Returns a pseudo-random integer. Uniform over [low, high] only when high >= low + 2; when high <=
-    ///              low + 1 (including the adjacent high == low + 1 case) it returns high unchanged, so low is never
-    ///              produced in that case.
+    /// @description Returns a pseudo-random integer, uniform over [low, high] with both ends included.
     /// @signature rand(low: number, high: number)
-    /// @param low {number} - lower bound (only reachable when high >= low + 2)
+    /// @param low {number} - lower bound
     /// @param high {number} - upper bound
-    /// @returns {number} - a random integer in [low, high] when high >= low + 2, otherwise high; 0 if args are invalid
+    /// @returns {number} - a random integer in [low, high]; high when it is not above low; 0 if args are invalid
     function::Register(
         isolate, global, "rand", +[](const v8::FunctionCallbackInfo<v8::Value>& args) {
             auto* isolate = args.GetIsolate();
@@ -515,7 +513,7 @@ void RegisterCoreFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
             int32_t low = convert::To<int32_t>(isolate, args[0]);
             int32_t high = convert::To<int32_t>(isolate, args[1]);
 
-            if (high > static_cast<int64_t>(low) + 1) {
+            if (high > low) {
                 std::uniform_int_distribution dist(low, high);
                 args.GetReturnValue().Set(dist(rng));
             } else {
