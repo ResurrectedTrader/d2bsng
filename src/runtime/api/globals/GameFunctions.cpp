@@ -749,8 +749,9 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
                 return;
             }
 
-            const bool isLevelForm =
-                args.Length() >= 3 && args[0]->IsNumber() && args[1]->IsNumber() && args[2]->IsNumber();
+            const bool isLevelForm = args.Length() >= 3;
+            const auto levelId =
+                args.Length() == 1 || isLevelForm ? convert::To<game::LevelId>(isolate, args[0]) : game::LevelId::None;
             std::optional<game::Position> coords;
             if (args.Length() >= 2) {
                 coords = extract::Position(args, isLevelForm ? 1 : 0);
@@ -776,9 +777,8 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
                         return;
                     }
                     room = level.GetFirstRoom();
-                } else if (args.Length() == 1 && args[0]->IsNumber()) {
+                } else if (args.Length() == 1) {
                     // getRoom(levelId): get first room of the level, or player's room if 0
-                    const auto levelId = convert::To<game::LevelId>(isolate, args[0]);
                     if (levelId == game::LevelId::None) {
                         // Reference: levelId==0 returns player's current room
                         auto player = game::Unit::Player();
@@ -800,7 +800,7 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
 
                     if (isLevelForm) {
                         // getRoom(levelId, x, y)
-                        level = game::Level::Get(convert::To<game::LevelId>(isolate, args[0]));
+                        level = game::Level::Get(levelId);
                         if (!level) {
                             return;
                         }
@@ -914,8 +914,8 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
     /// @description Find the first preset unit in a level, optionally filtered by type and class id.
     /// @signature getPresetUnit(areaId: LevelId, type?: UnitType|number, classId?: number)
     /// @param areaId {LevelId} - level/area id
-    /// @param type {UnitType|number} - unit type to match; pass -1 or omit to match any type.
-    /// @param classId {number} - unit class id to match; pass -1 or omit to match any class.
+    /// @param type {UnitType|number} - unit type to match; 0, -1 or omitted matches any type.
+    /// @param classId {number} - unit class id to match; 0, -1 or omitted matches any class.
     /// @returns {PresetUnit|false} - the first matching preset unit, or false if none
     /// @throws {Error} - the level cannot be accessed
     function::Register(
@@ -934,14 +934,9 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
             }
 
             const auto areaId = convert::To<game::LevelId>(isolate, args[0]);
-            std::optional<game::UnitType> nType;
-            std::optional<uint32_t> nClassId;
-            if (args.Length() > 1 && args[1]->IsUint32()) {
-                nType = convert::To<game::UnitType>(isolate, args[1]);
-            }
-            if (args.Length() > 2 && args[2]->IsUint32()) {
-                nClassId = convert::To<uint32_t>(isolate, args[2]);
-            }
+            const auto nType = extract::PresetFilter(args, 1).transform(
+                [](uint32_t type) { return static_cast<game::UnitType>(type); });
+            const auto nClassId = extract::PresetFilter(args, 2);
 
             bool isLevelLoaded = false;
             std::optional<game::PresetUnitInfo> match;
@@ -972,8 +967,8 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
     /// @description Get all preset units in a level as an array, optionally filtered by type and class id.
     /// @signature getPresetUnits(areaId: LevelId, type?: UnitType|number, classId?: number)
     /// @param areaId {LevelId} - level/area id
-    /// @param type {UnitType|number} - unit type to match; pass -1 or omit to match any type.
-    /// @param classId {number} - unit class id to match; pass -1 or omit to match any class.
+    /// @param type {UnitType|number} - unit type to match; 0, -1 or omitted matches any type.
+    /// @param classId {number} - unit class id to match; 0, -1 or omitted matches any class.
     /// @returns {Array<PresetUnit>|false} - array of matching preset units (possibly empty), or false if no args
     /// @throws {Error} - the level cannot be accessed
     function::Register(
@@ -992,14 +987,9 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
             }
 
             const auto areaId = convert::To<game::LevelId>(isolate, args[0]);
-            std::optional<game::UnitType> nType;
-            std::optional<uint32_t> nClassId;
-            if (args.Length() > 1 && args[1]->IsUint32()) {
-                nType = convert::To<game::UnitType>(isolate, args[1]);
-            }
-            if (args.Length() > 2 && args[2]->IsUint32()) {
-                nClassId = convert::To<uint32_t>(isolate, args[2]);
-            }
+            const auto nType = extract::PresetFilter(args, 1).transform(
+                [](uint32_t type) { return static_cast<game::UnitType>(type); });
+            const auto nClassId = extract::PresetFilter(args, 2);
 
             bool isLevelLoaded = false;
             std::vector<game::PresetUnitInfo> allPresets;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstring>
 #include <utility>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "api/core/Class.h"
 #include "api/core/Convert.h"
 #include "api/core/Error.h"
+#include "api/core/Extract.h"
 #include "game/GameHelpers.h"
 #include "game/Room.h"
 
@@ -182,8 +184,8 @@ class JSRoom : public ClassBase<JSRoom, game::Room> {
 
         /// @description Returns PresetUnit objects in this room, optionally filtered by unit type and class id.
         /// @signature getPresetUnits(type?: UnitType|number, classId?: number)
-        /// @param type {UnitType|number} - unit type to match; pass -1 or omit to match any type.
-        /// @param classId {number} - unit class id to match; pass -1 or omit to match any class.
+        /// @param type {UnitType|number} - unit type to match; 0, -1 or omitted matches any type.
+        /// @param classId {number} - unit class id to match; 0, -1 or omitted matches any class.
         /// @returns {PresetUnit[]} - matching PresetUnit objects (possibly empty); undefined when game not ready
         /// or room unresolved.
         Method(
@@ -194,17 +196,9 @@ class JSRoom : public ClassBase<JSRoom, game::Room> {
                 }
                 auto context = isolate->GetCurrentContext();
 
-                // IsUint32 (not IsNumber): scripts pass -1 to mean "no filter" - IsUint32 rejects
-                // negative values, leaving the optional as nullopt. IsNumber would accept -1 and
-                // store 0xFFFFFFFF as an engaged optional, breaking "no filter" semantics.
-                std::optional<game::UnitType> nType;
-                std::optional<uint32_t> nClass;
-                if (args.Length() > 0 && args[0]->IsUint32()) {
-                    nType = convert::To<game::UnitType>(isolate, args[0]);
-                }
-                if (args.Length() > 1 && args[1]->IsUint32()) {
-                    nClass = convert::To<uint32_t>(isolate, args[1]);
-                }
+                const auto nType = extract::PresetFilter(args, 0).transform(
+                    [](uint32_t type) { return static_cast<game::UnitType>(type); });
+                const auto nClass = extract::PresetFilter(args, 1);
 
                 std::vector<game::PresetUnitInfo> presets;
                 {
@@ -335,14 +329,16 @@ class JSRoom : public ClassBase<JSRoom, game::Room> {
                 if (!game::IsGameReady()) {
                     return;
                 }
-                if (args.Length() < 1 || !args[0]->IsNumber()) {
+                double stat = 0;
+                if (args[0]->IsNullOrUndefined() || !args[0]->NumberValue(isolate->GetCurrentContext()).To(&stat) ||
+                    std::isnan(stat)) {
                     return;
                 }
+                const auto nStat = convert::To<int32_t>(isolate, v8::Number::New(isolate, stat));
                 const auto data = Unwrap(args.GetIsolate(), args.This());
                 if (!data || !*data) {
                     return;
                 }
-                int32_t nStat = convert::To<int32_t>(isolate, args[0]);
                 args.GetReturnValue().Set(data->GetStat(nStat));
             });
 
