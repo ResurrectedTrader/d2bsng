@@ -102,6 +102,13 @@ inline std::optional<game::Size> Size(const v8::FunctionCallbackInfo<v8::Value>&
                       .height = convert::To<uint32_t>(isolate, args[idx + 1])};
 }
 
+// A preset type or class id filter: nullopt matches any (undefined, null, -1 and every value `>>> 0` makes 0).
+inline std::optional<uint32_t> PresetFilter(const v8::FunctionCallbackInfo<v8::Value>& args, int idx) {
+    constexpr uint32_t ANY = 0xFFFFFFFF;
+    const auto value = convert::To<uint32_t>(args.GetIsolate(), args[idx]);
+    return value == 0 || value == ANY ? std::nullopt : std::optional(value);
+}
+
 // ============================================================================
 // Partial-update helpers for Drawable atomics.
 //
