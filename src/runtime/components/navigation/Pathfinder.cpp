@@ -754,6 +754,10 @@ std::vector<Position> CastCountTeleportSearch(CollisionLookup& coll, Position st
     if (coll.IsBlocked(endPt))
         coll.MutatePoint(endPt);
 
+    // A cast is checked only for blocked cells, and a point outside every level reads as clear.
+    if (coll.LevelOf(startPt) == nullptr || coll.LevelOf(endPt) == nullptr)
+        return {};
+
     auto heuristic = [&](Point p) -> int32_t {
         return portals.empty() ? EuclideanDist(p, endPt) : PortalH(p, endPt, portals, coll);
     };

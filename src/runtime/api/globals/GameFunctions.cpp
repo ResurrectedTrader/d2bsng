@@ -187,9 +187,9 @@ void RegisterGameFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
     /// point list
     /// @callback mutate(x: number, y: number) -> {[number, number]} - return the mutated point as a positional [x, y]
     /// array; a result that is not an object keeps the point
-    /// @returns {Array<{x:number,y:number}>} - array of path positions (possibly empty). With reductionType 3 the
-    /// callbacks are called with getPath's own `this`, and the path is empty when the game or the act changes while
-    /// one runs.
+    /// @returns {Array<{x:number,y:number}>} - array of path positions, empty when there is no path or the start or end
+    /// lies outside the current act's levels. With reductionType 3 the callbacks are called with getPath's own `this`,
+    /// and the path is empty when the game or the act changes while one runs.
     /// @throws {Error} - area is 0 (invalid level)
     /// @throws {Error} - the level is not loaded: it is not in the player's current act ("Level not loaded")
     /// @throws {RangeError} - reductionType is outside 0-3
