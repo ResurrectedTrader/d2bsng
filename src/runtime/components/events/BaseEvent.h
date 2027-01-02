@@ -15,6 +15,12 @@ class BaseEvent {
     BaseEvent() = default;
     virtual std::vector<v8::Local<v8::Value>> MakeArgs(v8::Isolate* isolate) const = 0;
 
+    // Asked before each call: a listener an earlier one removed is skipped, as in a browser, and none starts once the
+    // script is stopping.
+    [[nodiscard]] virtual bool MayCall(v8::Isolate* isolate, v8::Local<v8::Function> fn) const {
+        return script::IsListening(isolate, Name(), fn);
+    }
+
    public:
     virtual ~BaseEvent() = default;
 
@@ -34,7 +40,7 @@ class BaseEvent {
         auto args = MakeArgs(isolate);
         auto cx = isolate->GetCurrentContext();
         for (const auto& fn : fns) {
-            if (!fn.IsEmpty() && fn->IsFunction()) {
+            if (!fn.IsEmpty() && fn->IsFunction() && MayCall(isolate, fn)) {
                 v8::TryCatch tryCatch(isolate);
                 (void)fn->Call(cx, cx->Global(), static_cast<int32_t>(args.size()), args.data());
                 if (tryCatch.HasCaught()) {

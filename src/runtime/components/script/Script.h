@@ -173,6 +173,8 @@ class Script : public std::enable_shared_from_this<Script> {
     void RegisterEvent(const std::string& eventName, v8::Local<v8::Function> func);
     void UnregisterEvent(const std::string& eventName, v8::Local<v8::Function> func);
     [[nodiscard]] bool IsEventRegistered(std::string_view eventName);
+    // Script-thread-only. False for every function once the script has been told to stop.
+    [[nodiscard]] bool IsListening(std::string_view eventName, v8::Local<v8::Function> func);
     void ClearEvent(const std::string& eventName);
     void ClearAllEvents();
 

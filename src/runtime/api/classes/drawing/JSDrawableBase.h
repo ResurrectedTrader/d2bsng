@@ -53,6 +53,8 @@ class JSDrawableBase : public ClassBase<Derived, DrawableType> {
 
     static void SetHandler(const v8::PropertyCallbackInfo<v8::Boolean>& info, script::DrawableHandler which,
                            v8::Local<v8::Value> value) {
+        if (!value->IsFunction() && !value->IsNullOrUndefined())
+            return;
         auto* drawable = Base::Unwrap(info.GetIsolate(), info.Holder());
         if (!drawable)
             return;
@@ -193,7 +195,8 @@ class JSDrawableBase : public ClassBase<Derived, DrawableType> {
             });
 
         // click property
-        /// @description Handler invoked when this overlay is clicked.
+        /// @description Handler invoked when this overlay is clicked. Assigning null or undefined removes it; any other
+        /// value that is not a function keeps the current one.
         /// @type {function}
         /// @callback click(button: number, x: number, y: number) -> {boolean} - return true to block the click from the
         /// game (the click waits up to 3 seconds for the answer)
@@ -207,7 +210,8 @@ class JSDrawableBase : public ClassBase<Derived, DrawableType> {
             });
 
         // hover property
-        /// @description Handler invoked when the mouse hovers over this overlay.
+        /// @description Handler invoked when the mouse hovers over this overlay. Assigning null or undefined removes
+        /// it; any other value that is not a function keeps the current one.
         /// @type {function}
         /// @callback hover(x: number, y: number, entered: boolean) - fired on cursor enter (entered = true) and leave
         /// (entered = false, x and y are 0 on leave); return value ignored

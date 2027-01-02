@@ -60,7 +60,7 @@ class BlockableEvent : public BaseEvent {
         auto cx = isolate->GetCurrentContext();
         bool block = false;
         for (const auto& fn : fns) {
-            if (!fn.IsEmpty() && fn->IsFunction()) {
+            if (!fn.IsEmpty() && fn->IsFunction() && MayCall(isolate, fn)) {
                 v8::TryCatch tryCatch(isolate);
                 v8::Local<v8::Value> returnValue;
                 if (fn->Call(cx, cx->Global(), static_cast<int32_t>(args.size()), args.data()).ToLocal(&returnValue) &&

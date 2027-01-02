@@ -93,6 +93,11 @@ void ReportHandlerException(v8::Isolate* isolate, v8::TryCatch& tryCatch) {
     }
 }
 
+bool IsListening(v8::Isolate* isolate, std::string_view eventName, v8::Local<v8::Function> fn) {
+    auto* script = ScriptEngine::Instance().GetScript(isolate);
+    return script != nullptr && script->IsListening(eventName, fn);
+}
+
 // NOLINTNEXTLINE(bugprone-exception-escape) - join() can throw std::system_error; terminate is fine at teardown
 Script::~Script() {
     Stop();
@@ -835,6 +840,19 @@ bool Script::IsEventRegistered(std::string_view eventName) {
     std::scoped_lock lock(eventFunctionsMutex_);
     auto it = eventFunctions_.find(std::string(eventName));
     return it != eventFunctions_.end() && !it->second.empty();
+}
+
+bool Script::IsListening(std::string_view eventName, v8::Local<v8::Function> func) {
+    auto* iso = isolate_.load().get();
+    if (!iso || thread_.get_stop_token().stop_requested()) {
+        return false;
+    }
+    std::scoped_lock lock(eventFunctionsMutex_);
+    auto it = eventFunctions_.find(std::string(eventName));
+    return it != eventFunctions_.end() &&
+           std::ranges::any_of(it->second, [&func, iso](const v8::Global<v8::Function>& function) {
+               return function.Get(iso) == func;
+           });
 }
 
 void Script::ClearEvent(const std::string& eventName) {

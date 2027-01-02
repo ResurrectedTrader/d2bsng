@@ -570,6 +570,9 @@ class ScreenHookClickEvent : public BlockableEvent {
                 api::convert::ToJS(isolate, pos_.y)};
     }
 
+    // The handler belongs to the drawable, not to the script's listeners.
+    [[nodiscard]] bool MayCall(v8::Isolate* /*isolate*/, v8::Local<v8::Function> /*fn*/) const override { return true; }
+
    public:
     ScreenHookClickEvent(std::shared_ptr<const drawing::Drawable> drawable, game::ClickButton button, game::Point pos)
         : drawable_(std::move(drawable)), button_(button), pos_(pos) {}
@@ -597,6 +600,9 @@ class ScreenHookHoverEvent : public BaseEvent {
         return {api::convert::ToJS(isolate, pos_.x), api::convert::ToJS(isolate, pos_.y),
                 api::convert::ToJS(isolate, entered_)};
     }
+
+    // The handler belongs to the drawable, not to the script's listeners.
+    [[nodiscard]] bool MayCall(v8::Isolate* /*isolate*/, v8::Local<v8::Function> /*fn*/) const override { return true; }
 
    public:
     ScreenHookHoverEvent(std::shared_ptr<const drawing::Drawable> drawable, game::Point pos, bool entered)
