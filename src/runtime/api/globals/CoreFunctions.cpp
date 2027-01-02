@@ -187,9 +187,14 @@ static void StartTimer(const v8::FunctionCallbackInfo<v8::Value>& args, bool isR
     auto* isolate = args.GetIsolate();
     args.GetReturnValue().SetNull();
 
-    if (args.Length() < 2 || !args[0]->IsFunction() || !args[1]->IsNumber()) {
-        error::ReportError(
-            args, isRepeating ? "invalid params passed to setInterval" : "invalid params passed to setTimeout");
+    const std::string name = isRepeating ? "setInterval" : "setTimeout";
+    if (!args[0]->IsFunction()) {
+        error::ThrowError(isolate, name + ": the callback must be a function");
+        return;
+    }
+    if (!args[1]->IsNumber()) {
+        error::ThrowError(isolate,
+                          name + (isRepeating ? ": the period must be a number" : ": the delay must be a number"));
         return;
     }
 
@@ -215,12 +220,15 @@ static void StartTimer(const v8::FunctionCallbackInfo<v8::Value>& args, bool isR
 }
 
 // clearTimeout and clearInterval: a timer of either kind, of any script.
-static void ClearTimer(const v8::FunctionCallbackInfo<v8::Value>& args, std::string_view errorMessage) {
+static void ClearTimer(const v8::FunctionCallbackInfo<v8::Value>& args) {
     auto* isolate = args.GetIsolate();
     args.GetReturnValue().SetNull();
 
-    if (args.Length() < 1 || !args[0]->IsNumber()) {
-        error::ReportError(args, errorMessage);
+    if (args[0]->IsNullOrUndefined()) {
+        return;
+    }
+    if (!args[0]->IsNumber()) {
+        error::ThrowError(isolate, "clearTimeout/clearInterval: the id must be a number");
         return;
     }
 
@@ -1066,20 +1074,20 @@ void RegisterCoreFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
     /// @callback callback(...args) - invoked with the extra arguments given to setTimeout; return value ignored
     /// @param ms {number} - delay in milliseconds before the callback runs
     /// @param args {any} - zero or more values passed on to the callback
-    /// @returns {number|null} - the timer ID for use with clearTimeout, or null on error/no script
+    /// @returns {number} - the timer ID for use with clearTimeout
+    /// @throws {Error} - if the callback is not a function, or the delay is missing or not a number
     function::Register(
         isolate, global, "setTimeout",
         +[](const v8::FunctionCallbackInfo<v8::Value>& args) { StartTimer(args, /*isRepeating=*/false); });
 
     /// @description Cancels a timer created by setTimeout or setInterval, by its ID. Any script's timer can be
     /// cancelled.
-    /// @signature clearTimeout(id: number)
-    /// @param id {number} - the timer ID returned by setTimeout or setInterval
+    /// @signature clearTimeout(id?: number|null)
+    /// @param id {number|null} - the timer ID returned by setTimeout or setInterval; null or undefined does nothing
     /// @returns {null}
+    /// @throws {Error} - if the ID is neither a number nor null or undefined
     function::Register(
-        isolate, global, "clearTimeout", +[](const v8::FunctionCallbackInfo<v8::Value>& args) {
-            ClearTimer(args, "invalid params passed to clearTimeout");
-        });
+        isolate, global, "clearTimeout", +[](const v8::FunctionCallbackInfo<v8::Value>& args) { ClearTimer(args); });
 
     /// @description Schedules a callback to run repeatedly on the calling script until the timer is cleared or the
     /// script ends. A period of 0 (or a negative or NaN one) repeats every millisecond. A call never starts while the
@@ -1089,20 +1097,20 @@ void RegisterCoreFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
     /// @callback callback(...args) - invoked with the extra arguments given to setInterval; return value ignored
     /// @param ms {number} - interval in milliseconds between invocations
     /// @param args {any} - zero or more values passed on to the callback
-    /// @returns {number|null} - the timer ID for use with clearInterval, or null on error/no script
+    /// @returns {number} - the timer ID for use with clearInterval
+    /// @throws {Error} - if the callback is not a function, or the period is missing or not a number
     function::Register(
         isolate, global, "setInterval",
         +[](const v8::FunctionCallbackInfo<v8::Value>& args) { StartTimer(args, /*isRepeating=*/true); });
 
     /// @description Cancels a timer created by setInterval or setTimeout, by its ID. Any script's timer can be
     /// cancelled.
-    /// @signature clearInterval(id: number)
-    /// @param id {number} - the timer ID returned by setInterval or setTimeout
+    /// @signature clearInterval(id?: number|null)
+    /// @param id {number|null} - the timer ID returned by setInterval or setTimeout; null or undefined does nothing
     /// @returns {null}
+    /// @throws {Error} - if the ID is neither a number nor null or undefined
     function::Register(
-        isolate, global, "clearInterval", +[](const v8::FunctionCallbackInfo<v8::Value>& args) {
-            ClearTimer(args, "invalid params passed to clearInterval");
-        });
+        isolate, global, "clearInterval", +[](const v8::FunctionCallbackInfo<v8::Value>& args) { ClearTimer(args); });
 
     /// @description Cancels every timer of the calling script, including an interval whose callback is running.
     /// @signature clearAllTimers()
