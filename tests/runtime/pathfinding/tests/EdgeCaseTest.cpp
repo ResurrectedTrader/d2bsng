@@ -51,6 +51,21 @@ TEST_CASE("empty grid returns empty path") {
     CHECK(path.empty());
 }
 
+TEST_CASE("an endpoint outside the loaded levels returns an empty path") {
+    CollisionLookup coll;
+    coll.primary = LevelGrid({.size = {.width = 60, .height = 60}});
+    constexpr Position INSIDE{.x = 30, .y = 30};
+    constexpr Position OUTSIDE{.x = 5000, .y = 5000};
+    constexpr Position NEAR_EDGE{.x = 70, .y = 30};
+    for (const auto reduction : {ReductionType::Walk, ReductionType::Teleport, ReductionType::None}) {
+        CAPTURE(static_cast<int>(reduction));
+        CHECK(FindPathOnGrid(coll, OUTSIDE, OUTSIDE, reduction, 20, {}).empty());
+        CHECK(FindPathOnGrid(coll, INSIDE, OUTSIDE, reduction, 20, {}).empty());
+        CHECK(FindPathOnGrid(coll, OUTSIDE, INSIDE, reduction, 20, {}).empty());
+        CHECK(FindPathOnGrid(coll, INSIDE, NEAR_EDGE, reduction, 20, {}).empty());
+    }
+}
+
 TEST_CASE("start out of bounds returns empty path") {
     CollisionLookup coll;
     coll.primary = LevelGrid({.size = {.width = 10, .height = 10}});
