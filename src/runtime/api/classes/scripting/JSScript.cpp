@@ -1,5 +1,6 @@
 #include "JSScript.h"
 
+#include "api/core/Clone.h"
 #include "components/events/Events.h"
 
 namespace d2bs::runtime::api::classes {
@@ -175,12 +176,15 @@ void JSScript::ConfigureTemplate(v8::Isolate* isolate, v8::Local<v8::FunctionTem
             }
         });
 
-    /// @description Sends arguments to the referenced script's "scriptmsg" event handlers (deep-copied;
-    ///   unserializable values become undefined).
+    /// @description Sends deep copies of the arguments to the referenced script's "scriptmsg" event handlers. A script
+    /// that is still starting gets them once it runs, and a paused one once it resumes; nothing is sent to a script
+    /// that has ended or has no "scriptmsg" handler.
     /// @signature send(arg: any, ...rest: any)
     /// @param arg {any} - First value to send.
     /// @param rest {any} - Additional values to send.
     /// @returns {null} - Always null.
+    /// @throws {Error} - If the script takes the message and a value cannot be copied to another script (a function, or
+    /// a game object such as a Unit).
     Method(
         isolate, proto, "send", +[](const v8::FunctionCallbackInfo<v8::Value>& args) {
             args.GetReturnValue().SetNull();
@@ -189,13 +193,13 @@ void JSScript::ConfigureTemplate(v8::Isolate* isolate, v8::Local<v8::FunctionTem
                 return;
 
             auto script = GetScript(args);
-            if (!script || script->GetState() != script::ScriptState::Running) {
+            if (!script || !script->AcceptsMessages()) {
                 return;
             }
 
-            // Serialize arguments using V8 ValueSerializer and dispatch as BroadcastEvent
-            auto evt = std::make_shared<events::BroadcastEvent>(args);
-            script->ExecuteEvent(evt);
+            if (auto values = clone::Args(args, 0)) {
+                script->ExecuteEvent(std::make_shared<events::BroadcastEvent>(std::move(*values)));
+            }
         });
 }
 

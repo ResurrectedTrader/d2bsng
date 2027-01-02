@@ -1,7 +1,6 @@
 #pragma once
 
 #include <v8.h>
-#include <cstdlib>
 #include <memory>
 #include <span>
 #include <string>
@@ -454,8 +453,7 @@ class CopyDataEvent : public BaseEvent {
 // Script IPC Event
 // ============================================================================
 
-/// @event Another script called scriptBroadcast(...) or this script's send(...); non-serializable values arrive as
-/// undefined.
+/// @event Another script called scriptBroadcast(...) or this script's send(...).
 /// @param ...args {any} - the delivered values
 class BroadcastEvent : public BaseEvent {
    protected:
@@ -479,39 +477,8 @@ class BroadcastEvent : public BaseEvent {
     }
 
    public:
-    explicit BroadcastEvent(const v8::FunctionCallbackInfo<v8::Value>& args) {
-        auto* isolate = args.GetIsolate();
-        auto cx = isolate->GetCurrentContext();
-        values_.reserve(args.Length());
-
-        v8::ValueSerializer undefinedSerializer(isolate);
-        undefinedSerializer.WriteHeader();
-        undefinedSerializer.WriteValue(cx, v8::Undefined(isolate)).Check();
-        auto [udData, udSize] = undefinedSerializer.Release();
-        const std::vector<uint8_t> undefinedBlob(udData, udData + udSize);
-        std::free(udData);  // NOLINT(cppcoreguidelines-no-malloc) - V8's ValueSerializer allocates with realloc()
-
-        // Like the reference, a value that cannot be cloned arrives as undefined and the broadcast
-        // still goes out; the sender sees no error.
-        for (int32_t i = 0; i < args.Length(); i++) {
-            v8::TryCatch tryCatch(isolate);
-            v8::ValueSerializer serializer(isolate);
-            serializer.WriteHeader();
-            if (serializer.WriteValue(cx, args[i]).FromMaybe(false)) {
-                auto [data, size] = serializer.Release();
-                values_.emplace_back(data, data + size);
-                std::free(data);  // NOLINT(cppcoreguidelines-no-malloc) - V8's ValueSerializer allocates with realloc()
-                continue;
-            }
-            values_.push_back(undefinedBlob);
-            if (tryCatch.HasTerminated()) {
-                values_.resize(args.Length(), undefinedBlob);
-                tryCatch.ReThrow();
-                return;
-            }
-            tryCatch.Reset();
-        }
-    }
+    // `values` as api::clone::Args makes them.
+    explicit BroadcastEvent(std::vector<std::vector<uint8_t>> values) : values_(std::move(values)) {}
 
     static constexpr std::string_view EVENT_NAME = "scriptmsg";
     [[nodiscard]] std::string_view Name() const override { return EVENT_NAME; }

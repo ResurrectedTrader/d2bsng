@@ -260,6 +260,15 @@ void Script::ThreadMain(const std::stop_token& stopToken) {
     }
 
     SetupIsolate();
+    std::vector<std::shared_ptr<events::BaseEvent>> earlyEvents;
+    {
+        std::scoped_lock lock(earlyEventsMutex_);
+        earlyEvents.swap(earlyEvents_);
+    }
+    for (const auto& event : earlyEvents) {
+        PostEvent(event);
+    }
+
     // Signal that isolate is ready - Stop() can now safely call TerminateExecution.
     // CAS avoids overwriting Stopping if Stop() raced us.
     auto expected = ScriptState::Starting;
@@ -837,6 +846,19 @@ bool Script::IsEventRegistered(std::string_view eventName) {
     return it != eventFunctions_.end() && !it->second.empty();
 }
 
+bool Script::AcceptsMessages() {
+    switch (GetState()) {
+        case ScriptState::Starting:
+        case ScriptState::Ready:
+            return true;
+        case ScriptState::Running:
+        case ScriptState::Paused:
+            return IsEventRegistered(events::BroadcastEvent::EVENT_NAME);
+        default:
+            return false;
+    }
+}
+
 void Script::ClearEvent(const std::string& eventName) {
     if (eventName.empty())
         return;
@@ -983,7 +1005,7 @@ void Script::FireRenderEventIfNewFrame() {
 bool Script::ExecuteEvent(const std::shared_ptr<events::BaseEvent>& event) {
     auto* iso = isolate_.load().get();
     if (!iso)
-        return false;
+        return PostEvent(event);
 
     if (thread_.get_id() == std::this_thread::get_id()) {
         // Same thread - execute synchronously
@@ -1033,8 +1055,17 @@ bool Script::PostEvent(const std::shared_ptr<events::BaseEvent>& event, uint32_t
     // Take a shared_ptr copy - keeps the isolate alive for the duration of this
     // call, even if TeardownIsolate runs concurrently on the script thread.
     auto iso = isolate_.load();
-    if (!iso)
-        return false;
+    if (!iso) {
+        std::scoped_lock lock(earlyEventsMutex_);
+        iso = isolate_.load();
+        if (!iso) {
+            if (GetState() != ScriptState::Starting) {
+                return false;
+            }
+            earlyEvents_.push_back(event);
+            return true;
+        }
+    }
 
     // Reject events if the script is shutting down.
     auto currentState = GetState();

@@ -25,6 +25,7 @@
 
 #include "api/classes/io/JSDirectory.h"
 #include "api/classes/scripting/JSScript.h"
+#include "api/core/Clone.h"
 #include "api/core/Convert.h"
 #include "api/core/Error.h"
 #include "api/core/Extract.h"
@@ -371,7 +372,8 @@ void RegisterCoreFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
     /// @returns {D2BSScript|boolean|null} - the started script on success (a running copy of the same file is stopped
     /// and replaced, also when a script loads its own file); false if the file is not found or there is no current
     /// script; null if the script failed to start. Truthy and falsy as legacy d2bs's true / false.
-    /// @throws {Error} - if an extra argument cannot be serialized
+    /// @throws {Error} - if an extra argument cannot be copied to another script (a function, or a game object such as
+    /// a Unit)
     function::Register(
         isolate, global, "load", +[](const v8::FunctionCallbackInfo<v8::Value>& args) {
             auto* isolate = args.GetIsolate();
@@ -405,20 +407,12 @@ void RegisterCoreFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
                                                                          : script::ScriptMode::OutOfGame;
             }
 
-            std::vector<std::vector<uint8_t>> serializedArgs;
-            for (int32_t i = 1; i < args.Length(); i++) {
-                v8::ValueSerializer serializer(isolate);
-                serializer.WriteHeader();
-                if (!serializer.WriteValue(isolate->GetCurrentContext(), args[i]).FromMaybe(false)) {
-                    error::ThrowError(isolate, "Failed to serialize argument for load()");
-                    return;
-                }
-                auto [data, size] = serializer.Release();
-                serializedArgs.emplace_back(data, data + size);
-                std::free(data);  // NOLINT(cppcoreguidelines-no-malloc) - V8's ValueSerializer allocates with realloc()
+            auto scriptArgs = clone::Args(args, 1);
+            if (!scriptArgs) {
+                return;
             }
 
-            auto newScript = script::ScriptEngine::Instance().StartScript(absPath, mode, std::move(serializedArgs));
+            auto newScript = script::ScriptEngine::Instance().StartScript(absPath, mode, std::move(*scriptArgs));
             if (newScript) {
                 auto scriptObj = classes::JSScript::Create(isolate, newScript.get());
                 args.GetReturnValue().Set(scriptObj);
@@ -708,6 +702,8 @@ void RegisterCoreFunctions(v8::Isolate* isolate, v8::Local<v8::ObjectTemplate> g
     /// @signature scriptBroadcast(...args: any)
     /// @param args {any} - one or more values forwarded to other scripts' listeners
     /// @returns {null}
+    /// @throws {Error} - with no arguments, or if a running script listens and a value cannot be copied to another
+    /// script (a function, or a game object such as a Unit); no script then gets the message
     function::Register(
         isolate, global, "scriptBroadcast", +[](const v8::FunctionCallbackInfo<v8::Value>& args) {
             auto* isolate = args.GetIsolate();
