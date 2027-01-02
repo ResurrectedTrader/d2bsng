@@ -34,11 +34,6 @@ inline void WarnAndReturnFalse(const v8::FunctionCallbackInfo<v8::Value>& args, 
     args.GetReturnValue().SetFalse();
 }
 
-// Log an error without throwing a JS exception (caller must return afterward).
-inline void ReportError(const v8::FunctionCallbackInfo<v8::Value>& args, std::string_view message) {
-    script::GetLogger(args.GetIsolate())->error("{}", message);
-}
-
 // ============================================================================
 // Argument validation helpers
 // ============================================================================
