@@ -1108,7 +1108,8 @@ void JSUnit::ConfigureTemplate(v8::Isolate* isolate, v8::Local<v8::FunctionTempl
     /// @param chargeOnly {boolean} - Optional: true restricts to charge skills, false counts non-charge, omitted counts
     /// both.
     /// @returns {string|number|Array<number[]>|boolean} - Skill name (modes 0/1), skill id (modes 2/3), all-skills
-    /// array (mode 4), the skill level (multi-arg form), or false when not found / invalid mode.
+    /// array (mode 4; empty for a unit without skills), the skill level (multi-arg form), or false when not found, the
+    /// unit has no skill in that hand, or the mode is invalid.
     Method(
         isolate, proto, "getSkill", +[](const v8::FunctionCallbackInfo<v8::Value>& args) {
             auto* isolate = args.GetIsolate();
@@ -1139,14 +1140,23 @@ void JSUnit::ConfigureTemplate(v8::Isolate* isolate, v8::Local<v8::FunctionTempl
                 //              3=left skill id, 4=all skills array
                 switch (nSkillId) {
                     case 0:
-                    case 1:
-                        args.GetReturnValue().Set(convert::ToJS(
-                            isolate, data->GetSkillName(nSkillId > 0 ? game::Hand::Left : game::Hand::Right)));
+                    case 1: {
+                        const auto name = data->GetSkillName(nSkillId > 0 ? game::Hand::Left : game::Hand::Right);
+                        if (name.empty()) {
+                            args.GetReturnValue().SetFalse();
+                        } else {
+                            args.GetReturnValue().Set(convert::ToJS(isolate, name));
+                        }
                         break;
+                    }
                     case 2:
                     case 3:
-                        args.GetReturnValue().Set(std::to_underlying(
-                            data->GetSkillId((nSkillId - 2) > 0 ? game::Hand::Left : game::Hand::Right)));
+                        if (const auto id =
+                                data->GetSkillId((nSkillId - 2) > 0 ? game::Hand::Left : game::Hand::Right)) {
+                            args.GetReturnValue().Set(std::to_underlying(*id));
+                        } else {
+                            args.GetReturnValue().SetFalse();
+                        }
                         break;
                     case 4: {
                         auto skills = data->GetAllSkills();
