@@ -193,6 +193,7 @@
     <ClInclude Include="components\console\ThreadsPanel.h" />
     <!-- API Core -->
     <ClInclude Include="api\core\Class.h" />
+    <ClInclude Include="api\core\Clone.h" />
     <ClInclude Include="api\core\Convert.h" />
     <ClInclude Include="api\core\Extract.h" />
     <ClInclude Include="api\core\Error.h" />

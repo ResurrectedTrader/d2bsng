@@ -173,6 +173,9 @@ class Script : public std::enable_shared_from_this<Script> {
     void RegisterEvent(const std::string& eventName, v8::Local<v8::Function> func);
     void UnregisterEvent(const std::string& eventName, v8::Local<v8::Function> func);
     [[nodiscard]] bool IsEventRegistered(std::string_view eventName);
+    // Whether a message sent to this script can reach a "scriptmsg" handler: one that is still starting may yet add
+    // one.
+    [[nodiscard]] bool AcceptsMessages();
     void ClearEvent(const std::string& eventName);
     void ClearAllEvents();
 
@@ -296,6 +299,10 @@ class Script : public std::enable_shared_from_this<Script> {
     // Event registry
     std::mutex eventFunctionsMutex_;
     std::unordered_map<std::string, std::vector<v8::Global<v8::Function>>> eventFunctions_;
+
+    // Events posted before the isolate exists; ThreadMain posts them once it does.
+    std::mutex earlyEventsMutex_;
+    std::vector<std::shared_ptr<events::BaseEvent>> earlyEvents_;
 
     // Delayed events (setTimeout/setInterval)
     std::mutex delayedEventMutex_;
