@@ -218,7 +218,8 @@ class Unit {
         uint32_t totalLevel;
     };
     std::string GetSkillName(Hand hand) const;
-    Skill GetSkillId(Hand hand) const;
+    // nullopt when the unit has no skill in that hand.
+    std::optional<Skill> GetSkillId(Hand hand) const;
     std::vector<SkillInfo> GetAllSkills() const;
     // The skill the unit last used (its skill list's used-skill entry); nullopt
     // when there is none. Skill::Attack is a real answer.

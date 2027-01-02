@@ -710,7 +710,8 @@ std::optional<Unit> Unit::GetOwner() const {
             if (ownerId == NO_OWNER_GUID) {
                 return std::nullopt;
             }
-            return Find(ownerId, std::nullopt);
+            // The pet list names no owner type, and ids overlap across types; only players own pets.
+            return Find(ownerId, UnitType::Player);
         }
         case UNIT_MISSILE: {
             // The game's own owner lookup (0x004639D0) halts on an id freed and reused by another type.
@@ -1302,11 +1303,11 @@ std::string Unit::GetSkillName(Hand hand) const {
     return stringId ? GetLocaleString(*stringId) : std::string{};
 }
 
-Skill Unit::GetSkillId(Hand hand) const {
+std::optional<Skill> Unit::GetSkillId(Hand hand) const {
     const auto u = Resolve<D2UnitStrc>();
     const auto* skill = PickEquippedSkill(u, hand);
     if (skill == nullptr || skill->pSkillsTxt == nullptr) {
-        return Skill{};
+        return std::nullopt;
     }
     return SkillOf(skill);
 }
